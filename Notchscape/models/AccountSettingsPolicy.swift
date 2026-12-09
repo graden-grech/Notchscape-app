@@ -98,6 +98,7 @@ struct AccountSettingsDocument: Codable, Equatable {
 enum AccountSettingsPolicy {
     static let booleans: Set<String> = [
         "appIconFollowsTheme", "automaticSeasonalThemes", "seasonalHalloween", "seasonalChristmas",
+        "seasonalEaster", "seasonalSpring", "seasonalSummer",
         "weatherOnLiveTab", "tileShowLabels", "playerColorTinting", "useMusicVisualizer",
         "showShuffleAndRepeat", "coloredSpectrogram", "showBatteryIndicator", "showBatteryPercentage",
         "showPowerStatusIcons", "hideBatteryWhenAbsent", "hideCompletedReminders"

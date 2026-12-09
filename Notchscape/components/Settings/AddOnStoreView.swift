@@ -179,7 +179,7 @@ struct AddOnStoreView: View {
                         .accessibilityLabel("Details for \(item.title)")
                     Spacer(minLength: 0)
                     if let destination = item.settingsID {
-                        Button("Settings…") { openSettings(destination) }
+                        Button(item.id == "home-assistant" ? "Set Up…" : "Settings…") { openSettings(destination) }
                             .notchGlassButton()
                             .accessibilityLabel("Open \(item.title) settings")
                     }

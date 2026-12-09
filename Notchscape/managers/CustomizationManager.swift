@@ -116,6 +116,8 @@ final class SeasonalThemeManager {
         Defaults.publisher(.seasonalHalloween).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
         Defaults.publisher(.seasonalChristmas).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
         Defaults.publisher(.seasonalEaster).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
+        Defaults.publisher(.seasonalSpring).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
+        Defaults.publisher(.seasonalSummer).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.configure() }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
@@ -126,7 +128,8 @@ final class SeasonalThemeManager {
     func refresh(date: Date = Date()) {
         guard Defaults[.automaticSeasonalThemes] else { return }
         let name = SeasonalThemeSchedule.themeName(date: date, hemisphere: Defaults[.seasonHemisphere],
-            halloween: Defaults[.seasonalHalloween], christmas: Defaults[.seasonalChristmas], easter: Defaults[.seasonalEaster])
+            halloween: Defaults[.seasonalHalloween], christmas: Defaults[.seasonalChristmas], easter: Defaults[.seasonalEaster],
+            spring: Defaults[.seasonalSpring], summer: Defaults[.seasonalSummer])
         guard let theme = AppTheme(rawValue: name) else { return }
         if Defaults[.appTheme] != theme { Defaults[.appTheme] = theme }
         if Defaults[.appIconFollowsTheme], Defaults[.appIconVariant] != theme.matchingIcon {

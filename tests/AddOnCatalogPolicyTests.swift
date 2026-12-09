@@ -40,6 +40,10 @@ struct AddOnCatalogPolicyTests {
         check(AddOnCatalog.items.allSatisfy { !$0.details.highlights.isEmpty && !$0.details.requirements.isEmpty && !$0.details.privacy.isEmpty }, "Every detail sheet explains capabilities, requirements and privacy")
         check(AddOnCatalog.items.filter { $0.availability == .notPublished }.allSatisfy { $0.settingsID == nil }, "Planned add-ons have no pretend settings activation route")
         check(AddOnCatalog.items.first { $0.id == "face" }?.availability == .localPreviewOnly, "Face distribution limitation remains explicit")
+        let homeAssistant = AddOnCatalog.items.first { $0.id == "home-assistant" }!
+        check(homeAssistant.availability == .includedPreview && homeAssistant.settingsID == "HomeAssistant", "Home Assistant add-on opens its existing setup page")
+        check(AddOnCatalog.items(in: .features, matching: "Nabu Casa remote").contains { $0.id == "home-assistant" }, "Home Assistant catalog explains remote connection options")
+        check(homeAssistant.details.privacy.contains("Keychain") && homeAssistant.details.requirements.contains("Tailscale"), "Home Assistant details explain credential storage and optional remote access")
         check(AddOnCatalog.items.filter { $0.appears(in: .themes) }.map(\.id) == ["holiday", "civic"], "Theme collections have one coherent surface")
         check(AddOnCatalog.items.filter { $0.appears(in: .installed) }.allSatisfy(\.isIncluded), "Installed filter only contains the bundled preview subset")
         check(ContentPackTrust.official.publicKey == nil, "No fabricated publisher key makes downloads appear available")

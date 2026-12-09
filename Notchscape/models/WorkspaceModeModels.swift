@@ -60,7 +60,7 @@ enum WorkspaceMode: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-enum WorkspaceModeDuration: String, CaseIterable, Identifiable {
+enum WorkspaceModeDuration: String, CaseIterable, Identifiable, Codable {
     case untilQuit, thirtyMinutes, oneHour
     var id: Self { self }
     var title: String {
@@ -71,13 +71,66 @@ enum WorkspaceModeDuration: String, CaseIterable, Identifiable {
     }
 }
 
+enum PresentationAppHidingPolicy {
+    static let maximumSelectionCount = 24
+    static let excludedBundleIdentifiers: Set<String> = [
+        "com.apple.dock", "com.apple.loginwindow", "com.apple.systemuiserver",
+        "com.apple.WindowManager"
+    ]
+
+    static func canSelect(bundleIdentifier: String, ownBundleIdentifier: String?) -> Bool {
+        !bundleIdentifier.isEmpty &&
+        bundleIdentifier != ownBundleIdentifier &&
+        !excludedBundleIdentifiers.contains(bundleIdentifier)
+    }
+
+    static func shouldHide(bundleIdentifier: String?, selectedBundleIdentifiers: Set<String>,
+                           isAlreadyHidden: Bool, ownBundleIdentifier: String?) -> Bool {
+        guard let bundleIdentifier,
+              selectedBundleIdentifiers.contains(bundleIdentifier),
+              canSelect(bundleIdentifier: bundleIdentifier, ownBundleIdentifier: ownBundleIdentifier),
+              !isAlreadyHidden else { return false }
+        return true
+    }
+
+    static func shouldRestore(wasHiddenByPresentation: Bool, sameProcess: Bool, isCurrentlyHidden: Bool) -> Bool {
+        wasHiddenByPresentation && sameProcess && isCurrentlyHidden
+    }
+}
+
+struct WorkspaceModeProfile: Codable, Identifiable {
+    static let maximumCount = 12
+    let id: UUID
+    let name: String
+    let mode: WorkspaceMode
+    let duration: WorkspaceModeDuration
+    let presentationApps: [String]
+
+    init?(name: String, mode: WorkspaceMode, duration: WorkspaceModeDuration, presentationApps: [String]) {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, cleaned.count <= 40,
+              cleaned.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        id = UUID()
+        self.name = cleaned
+        self.mode = mode
+        self.duration = mode.hidesPrivateContent ? .untilQuit : duration
+        self.presentationApps = mode == .presentation ? Array(presentationApps.prefix(PresentationAppHidingPolicy.maximumSelectionCount)) : []
+    }
+
+    static func load(_ data: Data) -> [Self] {
+        (try? JSONDecoder().decode([Self].self, from: data)) ?? []
+    }
+}
+
 struct WorkspaceModeSession: Equatable {
     let id: UUID
     let mode: WorkspaceMode
     let startedAt: Date
+    let profileName: String?
     let expiresAt: Date?
-    init(mode: WorkspaceMode, duration: WorkspaceModeDuration, now: Date = Date()) {
+    init(mode: WorkspaceMode, duration: WorkspaceModeDuration, now: Date = Date(), profileName: String? = nil) {
         id = UUID(); self.mode = mode; startedAt = now
+        self.profileName = profileName
         // Privacy must never end automatically in the middle of a screen share.
         expiresAt = mode.hidesPrivateContent ? nil : duration.seconds.map { now.addingTimeInterval($0) }
     }

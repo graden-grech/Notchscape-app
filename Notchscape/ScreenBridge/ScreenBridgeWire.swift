@@ -86,7 +86,7 @@ final class SBLink {
     func connect(host:String, code:String) {
         queue.async { [self] in
             self.close("Disconnected", notify:false)
-            guard let key = try? SBpairingKey(code) else { self.report("Type the 10-character pairing code shown on Windows."); return }
+            guard let key = code.hasPrefix("trusted:") ? Data(base64Encoded: String(code.dropFirst(8))) : (try? SBpairingKey(code)), key.count == 32 else { self.report("Type the 10-character pairing code shown on Windows."); return }
             self.secret = key
             self.pendingWrites = 0; self.buffer = Data(); self.phase = 0; self.cipher = nil; self.active = true
             self.lastReceived = Date()

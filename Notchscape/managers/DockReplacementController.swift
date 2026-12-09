@@ -21,6 +21,7 @@ extension Defaults.Keys {
     let icon: NSImage
     let isRunning: Bool
     var isPinned = false
+    var isFolder = false
 }
 
 @MainActor struct DockReplacementFaceSnapshot {
@@ -56,6 +57,10 @@ final class DockReplacementController: NSObject, ObservableObject {
     @Published var errorMessage: String?
     private var bar: DockReplacementPanel?
     private var card: DockReplacementPanel?
+    private var windowPicker: DockReplacementPanel?
+    private var windowRestoreTask: Task<Void, Never>?
+    private var folderStackID: UUID?
+    private var folderStackTask: Task<Void, Never>?
     private var picker: NSOpenPanel?
     private var subscriptions = Set<AnyCancellable>()
     private var tick: Task<Void, Never>?
@@ -218,6 +223,7 @@ final class DockReplacementController: NSObject, ObservableObject {
         if targetScreen == nil { targetScreen = NSScreen.main ?? NSScreen.screens.first }
         if bar == nil {
             let panel = makePanel(title: "Notchscape Dock Bar")
+            panel.acceptsMouseMovedEvents = true
             panel.onEscape = { [weak self] in self?.collapse() }; bar = panel
         }
         isVisible = true
@@ -238,6 +244,7 @@ final class DockReplacementController: NSObject, ObservableObject {
         reconcileNativeDockVisibility()
         reconcileSystemSampling()
         unlockTask?.cancel(); unlockTask = nil
+        windowRestoreTask?.cancel(); windowRestoreTask = nil
         tick?.cancel(); tick = nil; calendarTask?.cancel(); calendarTask = nil
         picker?.cancel(nil); picker = nil
         collapse(); bar?.orderOut(nil); bar?.contentView = nil
@@ -248,8 +255,9 @@ final class DockReplacementController: NSObject, ObservableObject {
         if let globalClick { NSEvent.removeMonitor(globalClick) }; globalClick = nil
     }
 
-    private func makePanel(title: String) -> DockReplacementPanel {
-        let panel = DockReplacementPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private func makePanel(title: String, activating: Bool = false) -> DockReplacementPanel {
+        let mask: NSWindow.StyleMask = activating ? [.borderless] : [.borderless, .nonactivatingPanel]
+        let panel = DockReplacementPanel(contentRect: .zero, styleMask: mask, backing: .buffered, defer: false)
         panel.title = title; panel.isReleasedWhenClosed = false; panel.isOpaque = false
         panel.backgroundColor = .clear; panel.hasShadow = true; panel.level = .floating
         panel.hidesOnDeactivate = false; panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -287,6 +295,7 @@ final class DockReplacementController: NSObject, ObservableObject {
     func setPage(_ value: Int) { page = max(0, value); collapse(); positionBar() }
     func expand(_ id: UUID) {
         guard permitsContent, isVisible, layout.widgets.contains(where: { $0.id == id }) else { return }
+        collapse()
         expandedWidgetID = id; positionCard(id)
     }
     private func positionCard(_ id: UUID) {
@@ -304,7 +313,9 @@ final class DockReplacementController: NSObject, ObservableObject {
         refreshCalendarIfNeeded()
     }
     func collapse() {
-        expandedWidgetID = nil; card?.orderOut(nil); card?.contentView = nil
+        folderStackTask?.cancel(); folderStackTask = nil
+        folderStackID = nil; expandedWidgetID = nil; card?.orderOut(nil); card?.contentView = nil
+        windowPicker?.orderOut(nil); windowPicker?.contentView = nil
         reconcileSystemSampling()
     }
 
@@ -353,9 +364,10 @@ final class DockReplacementController: NSObject, ObservableObject {
         }
     }
     private func collapseIfOutside() {
-        guard expandedWidgetID != nil else { return }
+        guard card?.isVisible == true || windowPicker?.isVisible == true || folderStackID != nil else { return }
         let point = NSEvent.mouseLocation
-        if bar?.frame.contains(point) != true && card?.frame.contains(point) != true { collapse() }
+        if bar?.frame.contains(point) != true && card?.frame.contains(point) != true &&
+            windowPicker?.frame.contains(point) != true { collapse() }
     }
 
     private func reload() {
@@ -591,7 +603,8 @@ final class DockReplacementController: NSObject, ObservableObject {
         let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != "com.graden-grech.Notchscape.DockWidget" }
         for pin in pins {
             guard let url = resolve(pin), seen.insert(url).inserted else { continue }
-            next.append(.init(id: pin.id, title: pin.title, icon: NSWorkspace.shared.icon(forFile: url.path), isRunning: running.contains { $0.bundleURL == url }, isPinned: true))
+            next.append(.init(id: pin.id, title: pin.title, icon: NSWorkspace.shared.icon(forFile: url.path),
+                              isRunning: running.contains { $0.bundleURL == url }, isPinned: true, isFolder: pin.kind == .folder))
             urls[pin.id] = url
         }
         for app in running where next.count < 24 {
@@ -609,57 +622,220 @@ final class DockReplacementController: NSObject, ObservableObject {
         DockFocusDiagnostics.shared.record("appAction", origin: origin, state: allowed,
                                           target: appURLs[id].flatMap { Bundle(url: $0)?.bundleIdentifier })
         guard allowed, let url = appURLs[id] else { return }
-        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(url: url)?.bundleIdentifier ?? "").first {
+        windowRestoreTask?.cancel()
+        if let pin = apps.first(where: { $0.id == id && $0.isFolder }) {
+            if folderStackID == id { collapse() }
+            else { showFolderStack(id, title: pin.title, url: url) }
+            return
+        }
+        collapse()
+        guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL == url }) else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        // A normal click should keep a visible window in use. Restore one
+        // window when the app has only minimized windows.
+        if AXIsProcessTrusted(), let windows = appWindows(app), (1...24).contains(windows.count),
+           windows.allSatisfy({ Self.minimizedState($0) == true }), let window = windows.first {
+            restoreMinimizedWindow(window, in: app, fromPicker: false)
+        } else {
             app.activate(options: [])
-        } else { NSWorkspace.shared.open(url) }
+        }
+    }
+
+    func openFolderInFinder(_ id: UUID) {
+        guard permitsContent, isVisible, bar?.isVisible == true,
+              apps.contains(where: { $0.id == id && $0.isFolder }), let url = appURLs[id] else { return }
+        collapse()
+        NSWorkspace.shared.open(url)
+    }
+
+    private func showFolderStack(_ id: UUID, title: String, url: URL) {
+        collapse()
+        folderStackID = id
+        folderStackTask = Task { @MainActor [weak self] in
+            let names = await Task.detached(priority: .userInitiated) {
+                guard let entries = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil,
+                    options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants, .skipsPackageDescendants]) else { return [URL]() }
+                return entries.prefix(60).compactMap { $0 as? URL }.sorted {
+                    $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+                }
+            }.value
+            guard let self, !Task.isCancelled, folderStackID == id, permitsContent, isVisible, bar?.isVisible == true,
+                  appURLs[id] == url, let geometry = barLayout, let screen = targetScreen,
+                  let index = apps.firstIndex(where: { $0.id == id }) else { return }
+            let anchor = geometry.appSlots.indices.contains(index) ? geometry.appSlots[index] :
+                (geometry.appOverflowButtonFrame ?? geometry.galleryButtonFrame)
+            guard let frame = DockReplacementPolicy.expandedCardFrame(for: anchor, in: geometry,
+                usableFrame: screen.visibleFrame,
+                preferredSize: .init(width: 310, height: min(355, 92 + max(1, names.count) * 36))) else { collapse(); return }
+            if card == nil {
+                card = makePanel(title: "Notchscape Dock Controls")
+                card?.onEscape = { [weak self] in self?.collapse() }
+            }
+            let surface = DockFolderStackView(title: title, names: names, openItem: { [weak self] item in
+                guard let self, folderStackID == id, permitsContent, isVisible, card?.isVisible == true,
+                      names.contains(item) else { return }
+                collapse()
+                NSWorkspace.shared.open(item)
+            }, openFolder: { [weak self] in self?.openFolderInFinder(id) })
+            card?.setFrame(frame, display: true)
+            card?.contentView = NSHostingView(rootView: surface)
+            card?.makeKeyAndOrderFront(nil)
+        }
     }
 
     /// macOS still owns the real minimized window. Expose that same window
     /// through the corresponding app in this Dock, without taking it over.
+    private struct MinimizedWindowSelection {
+        let element: AXUIElement
+        let application: NSRunningApplication
+        let title: String
+    }
+
     func showMinimizedWindows(_ id: UUID) {
+        windowRestoreTask?.cancel()
+        Task { @MainActor [weak self] in
+            // Present after the icon's context menu finishes tracking.
+            try? await Task.sleep(for: .milliseconds(50))
+            self?.presentMinimizedWindows(id)
+        }
+    }
+
+    private func presentMinimizedWindows(_ id: UUID) {
         guard permitsContent, isVisible, bar?.isVisible == true, let url = appURLs[id],
-              let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL == url }) else { return }
-        let menu = NSMenu(title: "Minimized Windows")
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
-        var raw: CFTypeRef?
-        if AXIsProcessTrusted() {
-            AXUIElementSetMessagingTimeout(axApp, 0.05)
-            if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &raw) == .success,
-               let windows = raw as? [AXUIElement] {
-                for window in windows.prefix(24) where Self.isMinimized(window) {
-                    var title: CFTypeRef?
-                    AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title)
-                    let name = (title as? String).map { String($0.prefix(120)) } ?? "Window"
-                    let item = menu.addItem(withTitle: name.isEmpty ? "Window" : name,
-                                            action: #selector(restoreMinimizedWindow(_:)), keyEquivalent: "")
-                    item.target = self; item.representedObject = window
-                }
+              let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL == url }),
+              let geometry = barLayout, let screen = targetScreen,
+              let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        let anchor = geometry.appSlots.indices.contains(index) ? geometry.appSlots[index] : geometry.galleryButtonFrame
+        let trusted = AXIsProcessTrusted()
+        var selections: [MinimizedWindowSelection] = []
+        if trusted, let windows = appWindows(app) {
+            for window in windows.prefix(24) {
+                guard Self.minimizedState(window) == true else { continue }
+                var title: CFTypeRef?
+                AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title)
+                let name = (title as? String).map { String($0.prefix(120)) } ?? "Window"
+                selections.append(.init(element: window, application: app, title: name.isEmpty ? "Window" : name))
             }
         }
-        if menu.items.isEmpty {
-            menu.addItem(withTitle: AXIsProcessTrusted() ? "No minimized windows" : "Accessibility access required",
-                         action: nil, keyEquivalent: "")
+        let height = min(260, 75 + max(1, selections.count) * 31)
+        guard let frame = DockReplacementPolicy.expandedCardFrame(for: anchor, in: geometry,
+            usableFrame: screen.visibleFrame, preferredSize: .init(width: 300, height: height)) else { return }
+        collapse()
+        if windowPicker == nil {
+            windowPicker = makePanel(title: "Dock Windows", activating: true)
+            windowPicker?.onEscape = { [weak self] in self?.collapse() }
         }
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        let windows = selections
+        let surface = VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Minimized Windows").font(.headline)
+                Spacer()
+                Button("Done") { self.collapse() }
+            }
+            if windows.isEmpty {
+                Text(trusted ? "No minimized windows" : "Accessibility access is required.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(windows.indices, id: \.self) { index in
+                            Button(windows[index].title) {
+                                let selection = windows[index]
+                                self.restoreMinimizedWindow(selection.element, in: selection.application, fromPicker: true)
+                            }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        windowPicker?.setFrame(frame, display: true)
+        windowPicker?.contentView = NSHostingView(rootView: surface)
+        NSApp.activate()
+        windowPicker?.makeKeyAndOrderFront(nil)
     }
 
-    private static func isMinimized(_ window: AXUIElement) -> Bool {
-        AXUIElementSetMessagingTimeout(window, 0.05)
+    private func appWindows(_ app: NSRunningApplication) -> [AXUIElement]? {
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.08)
+        var raw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &raw) == .success else { return nil }
+        return raw as? [AXUIElement]
+    }
+
+    private static func minimizedState(_ window: AXUIElement) -> Bool? {
         var value: CFTypeRef?
-        return AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &value) == .success &&
-            (value as? NSNumber)?.boolValue == true
+        guard AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &value) == .success else { return nil }
+        return (value as? NSNumber)?.boolValue
     }
 
-    @objc private func restoreMinimizedWindow(_ item: NSMenuItem) {
-        guard permitsContent, isVisible, bar?.isVisible == true, AXIsProcessTrusted(),
-              let object = item.representedObject, CFGetTypeID(object as CFTypeRef) == AXUIElementGetTypeID() else { return }
-        let window = object as! AXUIElement // Type ID checked before casting.
-        var pid: pid_t = 0
-        guard AXUIElementGetPid(window, &pid) == .success, let app = NSRunningApplication(processIdentifier: pid),
-              Self.isMinimized(window),
-              AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success else { return }
-        app.activate(options: [])
-        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    private func restoreMinimizedWindow(_ window: AXUIElement, in app: NSRunningApplication, fromPicker: Bool) {
+        windowRestoreTask?.cancel()
+        windowRestoreTask = Task { @MainActor [weak self] in
+            guard let self, permitsContent, isVisible, AXIsProcessTrusted(),
+                  !fromPicker || windowPicker?.isVisible == true else { return }
+            var pid: pid_t = 0
+            guard !app.isTerminated, AXUIElementGetPid(window, &pid) == .success, pid == app.processIdentifier else { return }
+            AXUIElementSetMessagingTimeout(window, 0.08)
+            if app.isHidden { app.unhide() }
+            let axApp = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(axApp, 0.08)
+            let log = Logger(subsystem: "com.graden-grech.Notchscape", category: "DockWindowRestore")
+            if Self.minimizedState(window) != false {
+                let result = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+                log.notice("Unminimize requested; AX status \(result.rawValue, privacy: .public)")
+            }
+            // AX changes can take effect after the minimize animation starts.
+            // Verify the selected window before handing over foreground focus.
+            for _ in 0..<12 {
+                if Self.minimizedState(window) == false { break }
+                try? await Task.sleep(for: .milliseconds(45))
+                guard !Task.isCancelled, permitsContent, isVisible, !app.isTerminated,
+                      !fromPicker || windowPicker?.isVisible == true else { return }
+            }
+            guard Self.minimizedState(window) == false else {
+                errorMessage = "The app kept that window minimized."
+                return
+            }
+            if NSApp.isActive {
+                NSApp.yieldActivation(to: app)
+                app.activate(from: NSRunningApplication.current, options: [])
+            } else {
+                app.activate(options: [])
+            }
+            if fromPicker { collapse() }
+            for _ in 0..<6 {
+                guard !Task.isCancelled, permitsContent, isVisible, !app.isTerminated else { return }
+                if !app.isActive {
+                    AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+                }
+                AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+                AXUIElementSetAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, window)
+                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                if app.isActive {
+                    var focused: CFTypeRef?
+                    if AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &focused) == .success,
+                       let focused, CFEqual(focused, window) {
+                        errorMessage = nil
+                        log.notice("Selected window restored and focused")
+                        return
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(55))
+            }
+            if !Task.isCancelled {
+                // Some apps do not expose their focused window via Accessibility.
+                // Do not report verified focus unless the app identifies it.
+                errorMessage = "The window reopened, but its focus could not be confirmed."
+                log.notice("Window restored; could not confirm selected window focus")
+            }
+        }
     }
     func keepApp(_ id: UUID) {
         guard permitsContent, !pinsReadOnly, pins.count < 24, let url = appURLs[id],

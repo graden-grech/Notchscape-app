@@ -7,7 +7,7 @@ import SwiftUI
 
 /// Desktop weather is independent of the notch's seasonal appearance.
 enum DesktopSnowSeason: String, CaseIterable, Identifiable {
-    case winterDawn, holidayNight, mapleAir, blossomLight, rainGarden, woodlandBreeze
+    case winterDawn, holidayNight, mapleAir, blossomLight, rainGarden, woodlandBreeze, coastalDrizzle
     var id: Self { self }
 
     var title: String {
@@ -18,14 +18,25 @@ enum DesktopSnowSeason: String, CaseIterable, Identifiable {
         case .blossomLight: "Blossom Light"
         case .rainGarden: "Rain Garden"
         case .woodlandBreeze: "Woodland Breeze"
+        case .coastalDrizzle: "Coastal Drizzle"
+        }
+    }
+
+    var snowDescription: String? {
+        switch self {
+        case .winterDawn: "Fine, icy-blue flakes and cool snowdrifts."
+        case .holidayNight: "Slow golden stars and warm, candlelit snowdrifts."
+        default: nil
         }
     }
 
     var isSnow: Bool { self == .winterDawn || self == .holidayNight }
-    var canSettle: Bool { self != .rainGarden }
+    var isRain: Bool { self == .rainGarden || self == .coastalDrizzle }
+    var canSettle: Bool { !isRain }
     var speedMultiplier: Double {
         switch self {
         case .rainGarden: 2.5
+        case .coastalDrizzle: 1.85
         case .holidayNight: 0.72
         default: 1
         }
@@ -39,51 +50,74 @@ enum DesktopSnowSeason: String, CaseIterable, Identifiable {
         case .blossomLight: ["spring-cherry-overlook", "spring-mountain-meadow", "spring-lake-valley"]
         case .rainGarden: ["spring-misty-forest", "spring-lake-valley", "summer-coastal-mountains"]
         case .woodlandBreeze: ["summer-green-valley", "summer-blue-lake", "summer-coastal-mountains"]
+        case .coastalDrizzle: ["summer-coastal-mountains", "summer-blue-lake"]
         }
         return suffixes.compactMap { suffix in SeasonalInternetCatalog.all.first { $0.id == "internet-\(suffix)" } }
     }
 
     var previewColors: [Color] {
         let colors: [UInt32] = switch self {
-        case .winterDawn: [0x849fc5, 0xc6d7ed, 0xefc6b9]
-        case .holidayNight: [0x161925, 0x282637, 0x58402e]
+        case .winterDawn: [0x405c85, 0x96b3d2, 0xd8edf6]
+        case .holidayNight: [0x101628, 0x34253f, 0x673e37]
         case .mapleAir: [0x3c301f, 0x79523c, 0x9b6840]
         case .blossomLight: [0x7f5377, 0xac829e, 0xd0a1a5]
         case .rainGarden: [0x25374e, 0x536981, 0x7e9ba4]
         case .woodlandBreeze: [0x334e3d, 0x647b51, 0x99a36c]
+        case .coastalDrizzle: [0x284451, 0x56878b, 0xa5b8a4]
         }
         return colors.map { value in
             Color(red: Double(value >> 16) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
         }
     }
 
+    var snowmanScarf: NSColor { self == .holidayNight ? .systemRed : .systemBlue }
+
     var bankTint: NSColor {
         switch self {
         case .mapleAir: .init(srgbRed: 0.71, green: 0.30, blue: 0.12, alpha: 1)
-        case .holidayNight: .init(srgbRed: 1, green: 0.93, blue: 0.82, alpha: 1)
+        case .winterDawn: .init(srgbRed: 0.72, green: 0.88, blue: 1, alpha: 1)
+        case .holidayNight: .init(srgbRed: 1, green: 0.83, blue: 0.60, alpha: 1)
         default: tint()
         }
     }
 
     func tint(variant: Int = 0) -> NSColor {
         let colors: [NSColor] = switch self {
-        case .winterDawn: [.init(srgbRed: 0.91, green: 0.97, blue: 1, alpha: 1), .white]
-        case .holidayNight: [.init(srgbRed: 1, green: 0.78, blue: 0.46, alpha: 1),
-                             .init(srgbRed: 1, green: 0.93, blue: 0.82, alpha: 1), .white, .white, .white, .white]
+        case .winterDawn: [.init(srgbRed: 0.62, green: 0.82, blue: 1, alpha: 1),
+                           .init(srgbRed: 0.82, green: 0.94, blue: 1, alpha: 1), .white]
+        case .holidayNight: [.init(srgbRed: 1, green: 0.73, blue: 0.32, alpha: 1),
+                             .init(srgbRed: 1, green: 0.88, blue: 0.58, alpha: 1),
+                             .init(srgbRed: 1, green: 0.66, blue: 0.46, alpha: 1)]
         case .mapleAir: [.init(srgbRed: 0.99, green: 0.67, blue: 0.27, alpha: 1), .systemOrange, .systemRed]
         case .blossomLight: [.init(srgbRed: 1, green: 0.78, blue: 0.86, alpha: 1), .systemPink]
         case .rainGarden: [.init(srgbRed: 0.59, green: 0.76, blue: 0.92, alpha: 1)]
         case .woodlandBreeze: [.init(srgbRed: 0.71, green: 0.84, blue: 0.44, alpha: 1), .systemGreen]
+        case .coastalDrizzle: [.init(srgbRed: 0.67, green: 0.91, blue: 0.91, alpha: 1), .init(srgbRed: 0.82, green: 0.96, blue: 0.94, alpha: 1)]
         }
         return colors[variant % colors.count]
     }
 
+    func isHolidayStar(variant: Int) -> Bool {
+        self == .holidayNight && variant % 3 != 2
+    }
+
+    func particleSize(diameter: CGFloat, variant: Int) -> CGSize {
+        if isHolidayStar(variant: variant) {
+            let span = max(4, diameter * 2)
+            return CGSize(width: span, height: span)
+        }
+        if isRain {
+            return CGSize(width: max(1, diameter * 0.42), height: diameter * (self == .coastalDrizzle ? 2.2 : 3))
+        }
+        return CGSize(width: diameter * (isSnow ? 1 : 1.45), height: diameter)
+    }
+
     func particlePath(in rect: CGRect, variant: Int = 0) -> CGPath {
-        if self == .holidayNight && variant.isMultiple(of: 6) {
+        if isHolidayStar(variant: variant) {
             let path = CGMutablePath()
             for index in 0..<8 {
                 let angle = Double(index) * .pi / 4
-                let scale = index.isMultiple(of: 2) ? 0.67 : 0.19
+                let scale = index.isMultiple(of: 2) ? 0.5 : 0.18
                 let point = CGPoint(x: rect.midX + cos(angle) * rect.width * scale,
                                     y: rect.midY + sin(angle) * rect.height * scale)
                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
@@ -92,7 +126,7 @@ enum DesktopSnowSeason: String, CaseIterable, Identifiable {
             return path
         }
         if isSnow { return CGPath(ellipseIn: rect, transform: nil) }
-        if self == .rainGarden { return CGPath(roundedRect: rect, cornerWidth: rect.width / 2, cornerHeight: rect.width / 2, transform: nil) }
+        if isRain { return CGPath(roundedRect: rect, cornerWidth: rect.width / 2, cornerHeight: rect.width / 2, transform: nil) }
         let path = CGMutablePath()
         path.move(to: CGPoint(x: rect.minX, y: rect.minY))
         path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.minY))
@@ -108,6 +142,7 @@ extension Defaults.Keys {
     static let desktopSnowMatchWallpaper = Key<Bool>("desktopSnowMatchWallpaper", default: false)
     static let desktopSnowPileLayouts = Key<[String: DesktopSnowPileLayout]>("desktopSnowPileLayouts", default: [:])
     static let desktopSnowPointerSweep = Key<Bool>("desktopSnowPointerSweep", default: false)
+    static let desktopSnowDesktopSnowman = Key<Bool>("desktopSnowDesktopSnowman", default: false)
     static let desktopSnowEnabled = Key<Bool>("desktopSnowEnabled", default: false)
     static let desktopSnowIntensity = Key<Double>("desktopSnowIntensity", default: 0.5)
     static let desktopSnowSpeed = Key<Double>("desktopSnowSpeed", default: 1)
@@ -220,6 +255,7 @@ final class DesktopSnowManager: NSObject, ObservableObject {
         awake = CGDisplayIsAsleep(CGMainDisplayID()) == 0
         observePreference(.desktopSnowEnabled)
         observePreference(.desktopSnowSeason)
+        observePreference(.desktopSnowDesktopSnowman)
         observePreference(.desktopSnowPointerSweep)
         observe(NotificationCenter.default, UserDefaults.didChangeNotification) { $0.refreshScenery() }
         observePreference(.desktopSnowIntensity)
@@ -448,8 +484,10 @@ final class DesktopSnowManager: NSObject, ObservableObject {
     private func refreshScenery() {
         let defaults = UserDefaults.standard
         let visible = defaults.bool(forKey: "desktopSnowSceneryEnabled") || defaults.bool(forKey: "desktopSnowSceneryPetEnabled")
+        let snowman = season.isSnow && Defaults[.desktopSnowDesktopSnowman] ? season : nil
         for state in displays.values {
             state.view.setScenery(theme: visible ? season.rawValue : nil, lowImpact: frameRate == 15)
+            state.view.setSnowman(season: snowman)
         }
     }
 
@@ -674,6 +712,24 @@ private enum DesktopSnowEditPhase { case began, dragged, ended }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+private struct DesktopSnowman: View {
+    let season: DesktopSnowSeason
+
+    var body: some View {
+        SeasonalSnowmanDecoration(color: Color(nsColor: season.snowmanScarf))
+            .overlay(alignment: .bottom) {
+                Ellipse().fill(Color(nsColor: season.bankTint))
+                    .frame(width: 54, height: 8)
+                    .offset(y: 1)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+@MainActor private final class DesktopSnowmanHost: NSHostingView<DesktopSnowman> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 @MainActor private final class DesktopSnowView: NSView {
     private struct Style: Equatable {
         var opaque: Bool
@@ -712,6 +768,25 @@ private enum DesktopSnowEditPhase { case began, dragged, ended }
     private var sceneryHost: DesktopSnowSceneryHost?
     private var sceneryTheme: String?
     private var sceneryLowImpact = false
+    private var snowmanSeason: DesktopSnowSeason?
+    private var snowmanHost: DesktopSnowmanHost?
+
+    func setSnowman(season: DesktopSnowSeason?) {
+        guard snowmanSeason != season else { return }
+        snowmanSeason = season
+        guard let season else {
+            snowmanHost?.removeFromSuperview()
+            snowmanHost = nil
+            return
+        }
+        let decoration = DesktopSnowman(season: season)
+        if let snowmanHost { snowmanHost.rootView = decoration; return }
+        let host = DesktopSnowmanHost(rootView: decoration)
+        host.frame = CGRect(x: max(0, bounds.width - 126), y: 8, width: 64, height: 76)
+        host.autoresizingMask = [.minXMargin]
+        addSubview(host)
+        snowmanHost = host
+    }
 
     func setScenery(theme: String?, lowImpact: Bool) {
         guard sceneryTheme != theme || sceneryLowImpact != lowImpact else { return }
@@ -862,12 +937,11 @@ private enum DesktopSnowEditPhase { case began, dragged, ended }
                 : 0.55 + particle.radius * 0.1)
             let interpolate = DesktopSnowPolicy.shouldInterpolate(from: entry.previous, to: particle, frameInterval: frameInterval)
             if entry.previous?.radius != particle.radius || entry.style != style {
-                let diameter = particle.radius * 2
-                let width = season == .rainGarden ? max(1, diameter * 0.42) : diameter * (season.isSnow ? 1 : 1.45)
-                let height = season == .rainGarden ? diameter * 3 : diameter
-                shape.bounds = CGRect(x: 0, y: 0, width: width + 2, height: height + 2)
-                shape.path = season.particlePath(in: CGRect(x: 1, y: 1, width: width, height: height), variant: Int(particle.id % 6))
-                shape.fillColor = season.tint(variant: Int(particle.id % 6)).cgColor
+                let variant = Int(particle.id % 6)
+                let size = season.particleSize(diameter: particle.radius * 2, variant: variant)
+                shape.bounds = CGRect(x: 0, y: 0, width: size.width + 2, height: size.height + 2)
+                shape.path = season.particlePath(in: CGRect(origin: CGPoint(x: 1, y: 1), size: size), variant: variant)
+                shape.fillColor = season.tint(variant: variant).cgColor
                 shape.strokeColor = style.contrast ? NSColor.black.withAlphaComponent(0.5).cgColor : nil
                 shape.lineWidth = style.contrast ? 0.6 : 0
                 entry.style = style

@@ -9,6 +9,7 @@ import AVFoundation
 import Combine
 import Defaults
 import KeyboardShortcuts
+import QuartzCore
 import Sparkle
 import SwiftUI
 
@@ -24,6 +25,7 @@ struct NotchscapeApp: App {
     init() {
         Self.migrateSandboxPreferencesIfNeeded()
         Self.applyInitialPresentationDefaults()
+        NotchHomeAssistant.preserveExistingTab()
 
         updaterController = SPUStandardUpdaterController(
             startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
@@ -124,7 +126,7 @@ struct NotchscapeApp: App {
             Button("Dock Workspace…") { DockWorkspaceManager.shared.show() }
             Menu("Desktop Weather", systemImage: "snowflake") {
                 Button(desktopSnowEnabled ? "Stop Desktop Weather" : "Start Desktop Weather") { desktopSnowEnabled.toggle() }
-                Button("Weather Settings…") { SettingsWindowController.shared.showWindow(section: "Effects") }
+                Button("Weather Settings…") { SettingsWindowController.shared.showWindow(section: "DesktopWeather") }
                 if desktopSnowEnabled {
                     Button("Clear Settled Piles") { DesktopSnowManager.shared.clearSnow() }
                 }
@@ -162,7 +164,7 @@ struct NotchscapeApp: App {
                 Button("Dock Workspace…") { DockWorkspaceManager.shared.show() }
                 Menu("Desktop Weather", systemImage: "snowflake") {
                     Button(desktopSnowEnabled ? "Stop Desktop Weather" : "Start Desktop Weather") { desktopSnowEnabled.toggle() }
-                    Button("Weather Settings…") { SettingsWindowController.shared.showWindow(section: "Effects") }
+                    Button("Weather Settings…") { SettingsWindowController.shared.showWindow(section: "DesktopWeather") }
                     if desktopSnowEnabled {
                         Button("Clear Settled Piles") { DesktopSnowManager.shared.clearSnow() }
                     }
@@ -196,6 +198,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var unlockTransitionTask: Task<Void, Never>?
     private var lockPreviewTask: Task<Void, Never>?
     private var isPreviewingLockedHome = false
+    private var notchPointerMonitors: [Any] = []
+    private let menuBarOverflowRouter = MenuBarOverflowClickRouter()
 
     private var notchWindowModels: [(NSWindow, NotchscapeViewModel)] {
         var pairs = windows.compactMap { id, window -> (NSWindow, NotchscapeViewModel)? in
@@ -259,6 +263,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        menuBarOverflowRouter.stop()
+        notchPointerMonitors.forEach(NSEvent.removeMonitor)
+        notchPointerMonitors.removeAll()
         ScreenBridgeManager.shared.disconnect()
         DesktopSnowManager.shared.stop()
         DockReplacementController.shared.stop()
@@ -287,12 +294,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func onScreenLocked(_ notification: Notification) {
         isScreenLocked = true
+        menuBarOverflowRouter.stop()
         LocalToolsManager.shared.setLocked(true)
         DownloadWatcher.shared.setLocked(true)
         AppleNotesSyncManager.shared.setLocked(true)
         NotchWallpaperManager.shared.setLocked(true)
         NotchToolsWindowController.shared.close()
         WorkspaceToolsWindowController.shared.close()
+        HomeAssistantWindowController.shared.close()
         CommandPaletteController.shared.close()
         PinnedScratchpadController.shared.close()
         CaptureStudioController.shared.close()
@@ -380,13 +389,30 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     private func installNotchContent(in window: NSWindow, model: NotchscapeViewModel) {
+        let panel = window as? NotchscapeWindow
+        model.onPointerSurfaceChange = nil
         switch NotchLockScreenPresentation.resolve(isLocked: isScreenLocked,
             enabled: Defaults[.showOnLockScreen], preview: isPreviewingLockedHome) {
         case .normal:
+            panel?.setNotchLevel(NotchWindowLevelPolicy.interactiveNotch, acceptsPointer: false)
+            model.pointerSurfaceSize = .zero
+            model.pointerSurfaceOffset = 0
+            model.onPointerSurfaceChange = { [weak self] in self?.updateNotchPointerLevels() }
+            model.onMenuBarRevealChange = { [weak self, weak window, weak model] in
+                guard let self, let window, let model,
+                      let screen = model.screenUUID.flatMap({ NSScreen.screen(withUUID: $0) }) ?? window.screen else { return }
+                self.positionWindow(window, on: screen, model: model, animateReveal: true)
+            }
             window.contentView = NSHostingView(rootView: ContentView().environmentObject(model))
         case .hidden:
+            panel?.setNotchLevel(NotchWindowLevelPolicy.interactiveNotch, acceptsPointer: false)
+            model.setMenuBarRevealed(false)
+            model.onMenuBarRevealChange = nil
             window.contentView = NSHostingView(rootView: Color.clear)
         case .lockedHome:
+            panel?.setNotchLevel(NotchWindowLevelPolicy.interactiveNotch)
+            model.setMenuBarRevealed(false)
+            model.onMenuBarRevealChange = nil
             let screen = model.screenUUID.flatMap { NSScreen.screen(withUUID: $0) }
             let physical = screen.flatMap { NSScreenDisplayGeometryAdapter.snapshot(for: $0) }?.usesLegacyNotchLayout == true
             let island = !physical && Defaults[.nonNotchPresentation] == .dynamicIsland
@@ -400,6 +426,46 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         window.contentView?.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
+    }
+
+    @MainActor
+    private func updateNotchPointerLevels() {
+        guard !isScreenLocked, !isPreviewingLockedHome else {
+            menuBarOverflowRouter.update(region: nil)
+            return
+        }
+        let pointer = NSEvent.mouseLocation
+        let menuBarHeight = NSStatusBar.system.thickness
+        var overflowRegion: CGRect?
+        for (window, model) in notchWindowModels where window.isVisible {
+            guard let panel = window as? NotchscapeWindow, let screen = window.screen else { continue }
+            let frame = screen.frame
+            let height = max(menuBarHeight, screen.safeAreaInsets.top)
+            let menuBar = CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+            let measured = model.pointerSurfaceSize
+            let surface = model.notchState == .open
+                ? CGSize(width: max(measured.width, model.notchSize.width),
+                         height: max(measured.height, model.notchSize.height))
+                : measured
+            let acceptsPointer = NotchWindowLevelPolicy.acceptsPointer(pointer, windowFrame: window.frame, surface: surface,
+                downwardOffset: model.pointerSurfaceOffset) ||
+                (model.pointerSurfaceOffset > 0 && NotchWindowLevelPolicy.acceptsPointer(pointer,
+                    windowFrame: window.frame, surface: model.closedNotchSize))
+            let passesThroughMenuBar = NotchWindowLevelPolicy.passesThroughMenuBar(pointer: pointer, menuBar: menuBar,
+                notchWidth: model.closedNotchSize.width,
+                notchIsOpen: model.notchState == .open && !model.menuBarRevealed)
+            panel.setNotchLevel(NotchWindowLevelPolicy.interactiveNotch,
+                                acceptsPointer: acceptsPointer && !passesThroughMenuBar)
+            if passesThroughMenuBar, pointer.x > frame.midX, screen.isBuiltInDisplay,
+               screen.safeAreaInsets.top > 0,
+               let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+                let bounds = CGDisplayBounds(displayID.uint32Value)
+                let rightOfNotch = bounds.midX + model.closedNotchSize.width / 2 + 8
+                overflowRegion = CGRect(x: rightOfNotch, y: bounds.minY,
+                    width: max(0, bounds.maxX - rightOfNotch), height: height)
+            }
+        }
+        menuBarOverflowRouter.update(region: overflowRegion)
     }
 
     @MainActor
@@ -539,18 +605,44 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
-    private func positionWindow(_ window: NSWindow, on screen: NSScreen, changeAlpha: Bool = false) {
-        if changeAlpha {
+    private func positionWindow(_ window: NSWindow, on screen: NSScreen,
+                                model: NotchscapeViewModel, changeAlpha: Bool = false, animateReveal: Bool = false) {
+        if changeAlpha && !window.isVisible {
             window.alphaValue = 0
         }
 
         let screenFrame = screen.frame
-        window.setFrameOrigin(
-            NSPoint(
-                x: screenFrame.origin.x + (screenFrame.width / 2) - window.frame.width / 2,
-                y: screenFrame.origin.y + screenFrame.height - window.frame.height
-            ))
+        let reveal = model.menuBarRevealed && !isScreenLocked && !isPreviewingLockedHome
+            && ExternalMenuBarRevealPolicy.canReveal(enabled: Defaults[.externalMenuBarRevealEnabled],
+                external: !screen.isBuiltInDisplay,
+                hasPhysicalNotch: NSScreenDisplayGeometryAdapter.snapshot(for: screen)?.usesLegacyNotchLayout != false)
+        let inset = reveal ? CGFloat(ExternalMenuBarRevealPolicy.topInset(
+            top: Double(screenFrame.maxY), visibleTop: Double(screen.visibleFrame.maxY),
+            systemThickness: Double(NSStatusBar.system.thickness))) : 0
+        let slide = animateReveal && model.menuBarRevealInset != inset && !isScreenLocked
+            && !isPreviewingLockedHome && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && !AppPerformanceManager.shared.suppressAnimations
+        model.menuBarRevealInset = inset
+        let origin = NSPoint(x: screenFrame.midX - window.frame.width / 2,
+                             y: screenFrame.maxY - window.frame.height - inset)
+        if !slide && model.isMenuBarTransitioning && model.menuBarTransitionDestination == origin {
+            return
+        }
+        model.menuBarTransitionDestination = slide ? origin : nil
+        model.menuBarTransitionUntil = slide ? ProcessInfo.processInfo.systemUptime + 0.3 : 0
+        if slide {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.25
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                window.animator().setFrame(NSRect(origin: origin, size: window.frame.size), display: true)
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated { self?.updateNotchPointerLevels() }
+            }
+        } else {
+            window.setFrameOrigin(origin)
+        }
         window.alphaValue = 1
+        updateNotchPointerLevels()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -563,11 +655,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         AppPresentationManager.shared.start()
+        menuBarOverflowRouter.onOverflowChange = { [weak self] _, expanded in
+            guard let self else { return }
+            for (window, model) in self.notchWindowModels {
+                let reveal = expanded && !self.isScreenLocked && window.screen?.isBuiltInDisplay == true
+                if model.menuBarOverflowExpanded != reveal { model.menuBarOverflowExpanded = reveal }
+            }
+        }
+        // AppKit invokes both monitor handlers on the main thread.
+        notchPointerMonitors = [
+            NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateNotchPointerLevels() }
+            },
+            NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+                MainActor.assumeIsolated { self?.updateNotchPointerLevels() }
+                return event
+            }
+        ].compactMap { $0 }
         _ = AppPerformanceManager.shared
         SeasonalThemeManager.shared.start()
         KeyboardShortcuts.onKeyDown(for: .clipboardHistoryPanel) {
             guard Defaults[.clipboardHistoryEnabled] else { return }
             NotchToolsWindowController.shared.show(.clipboard)
+        }
+        KeyboardShortcuts.onKeyUp(for: .startPresentationMode) { [weak self] in
+            guard let self, !self.isScreenLocked, !self.isPreviewingLockedHome, WorkspaceAccess.unlocked else { return }
+            WorkspaceModeManager.shared.startPresentation()
         }
         KeyboardShortcuts.onKeyDown(for: .captureNotchText) {
             guard Defaults[.textCaptureEnabled] else { return }
@@ -887,7 +1000,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
 
                 if let window = windows[uuid], let viewModel = viewModels[uuid] {
-                    positionWindow(window, on: screen, changeAlpha: changeAlpha)
+                    positionWindow(window, on: screen, model: viewModel, changeAlpha: changeAlpha)
 
                     if viewModel.notchState == .closed {
                         viewModel.close()
@@ -911,15 +1024,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
             coordinator.selectedScreenUUID = selectedID
 
+            if vm.screenUUID != selectedScreen.displayUUID { vm.setMenuBarRevealed(false) }
             vm.screenUUID = selectedScreen.displayUUID
-            vm.notchSize = getClosedNotchSize(screenUUID: selectedScreen.displayUUID)
+            vm.closedNotchSize = getClosedNotchSize(screenUUID: selectedScreen.displayUUID)
+            if vm.notchState == .closed { vm.notchSize = vm.closedNotchSize }
 
             if window == nil {
                 window = createNotchscapePanel(for: selectedScreen, with: vm)
             }
 
             if let window = window {
-                positionWindow(window, on: selectedScreen, changeAlpha: changeAlpha)
+                positionWindow(window, on: selectedScreen, model: vm, changeAlpha: changeAlpha)
 
                 if vm.notchState == .closed {
                     vm.close()

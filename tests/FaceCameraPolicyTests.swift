@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreVideo
 import CoreImage
 import ImageIO
+import Vision
 
 @main struct FaceCameraPolicyTests {
     static func main() throws {
@@ -13,6 +14,31 @@ import ImageIO
         func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a-b) < 0.00001 }
         let configuration = FaceCameraConfiguration()!
         let previewPipeline = FaceCameraPipeline(model: nil, onEvent: { _ in })
+        let faceBounds = CGRect(x: 0.3, y: 0.3, width: 0.3, height: 0.3)
+        check(FaceCameraPipeline.overlapsTrackedFace(faceBounds, faceBounds.offsetBy(dx: 0.06, dy: 0)),
+              "a small move preserves the tracked face during the turn")
+        check(!FaceCameraPipeline.overlapsTrackedFace(faceBounds, faceBounds.offsetBy(dx: 0.25, dy: 0)),
+              "a large move cannot preserve enrollment progress")
+        // Optional public test photo. Exercises the production Vision requests
+        // without opening a camera or saving any enrollment data.
+        if let path = ProcessInfo.processInfo.environment["FACE_CAMERA_VISION_FIXTURE"] {
+            let image = try CIImage(contentsOf: URL(fileURLWithPath: path)).unwrapFixture()
+            let upright = try previewPipeline.analysisImage(from: image).unwrapFixture()
+            let handler = VNImageRequestHandler(ciImage: upright, orientation: .up)
+            let detection = FaceCameraPipeline.faceRectangleRequest()
+            try handler.perform([detection])
+            check(detection.results?.count == 1, "Vision detects exactly one fixture face")
+            let face = try (detection.results?.first).unwrapFixture()
+            let yaw = try face.yaw.unwrapFixture().doubleValue
+            let pitch = try face.pitch.unwrapFixture().doubleValue
+            let roll = try face.roll.unwrapFixture().doubleValue
+            check(FaceCameraPose(yaw: yaw, pitch: pitch, roll: roll)?.permitsAlignment == true,
+                  "Vision provides a usable measured head pose")
+            let landmarks = FaceCameraPipeline.faceLandmarksRequest(for: face)
+            try handler.perform([landmarks])
+            check(landmarks.results?.count == 1 && landmarks.results?.first?.landmarks?.allPoints?.pointCount == 76,
+                  "The detected face produces the expected alignment landmarks")
+        }
         for (width, height, expectedWidth, expectedHeight) in [(640, 480, 640, 480), (1280, 720, 640, 360), (1920, 1080, 640, 360), (480, 640, 480, 640)] {
             let synthetic = CIImage(color: CIColor(red: 0.2, green: 0.4, blue: 0.7))
                 .cropped(to: CGRect(x: 10, y: 20, width: width, height: height))
@@ -47,6 +73,31 @@ import ImageIO
         check(challenge.observe(pose: center, at: 12.45) == .completed, "center-turn-center sequence completed")
         check(challenge.observe(pose: nil, at: 12.8) == .waitingForCenter, "face loss invalidates completion")
         check(challenge.observe(pose: center, at: 22) == .expired, "challenge deadline enforced")
+        var enrollment = FaceHeadMovementChallenge(direction: .left, issuedAt: 10,
+            duration: 35, guidedEnrollment: true)!
+        check(enrollment.observe(pose: center, at: 9.9) == .waitingForCenter, "camera warm-up does not count toward enrollment")
+        for time in [10.0, 10.35, 10.7, 11.05] {
+            check(enrollment.observe(pose: center, at: time) == .waitingForCenter, "enrollment waits for the pose to settle and three matching frames")
+        }
+        check((enrollment.enrollmentHoldProgress ?? 0) > 0.5, "visible hold fills during qualifying frames")
+        check(enrollment.observe(pose: center, at: 11.4) == .turn(.left), "steady enrollment pose advances")
+        check(enrollment.enrollmentHoldProgress == nil, "new pose starts with an empty ring")
+        for time in [11.75, 12.1, 12.45, 12.8] { _ = enrollment.observe(pose: left, at: time) }
+        check(enrollment.observe(pose: right, at: 13.15) == .turn(.left), "switching sides cancels the capture streak")
+        check(enrollment.enrollmentHoldProgress == 0, "switching sides restarts the current hold")
+        check(enrollment.interruptEnrollmentTurn(at: 13.5), "brief blur can retain a tracked enrollment turn")
+        check(enrollment.enrollmentHoldProgress == nil, "a rejected frame never contributes to the hold")
+        for time in [13.85, 14.2, 14.55, 14.9] {
+            check(enrollment.observe(pose: right, at: time) == .turn(.left), "enrollment waits through the full new hold")
+        }
+        check(enrollment.observe(pose: right, at: 15.25) == .returnToCenter, "either side can complete manual enrollment")
+        check(!enrollment.interruptEnrollmentTurn(at: 15.6), "interruption exception applies to the turn only")
+        var trackingLoss = FaceHeadMovementChallenge(direction: .left, issuedAt: 0,
+            duration: 35, guidedEnrollment: true)!
+        for time in [0.0, 0.35, 0.7, 1.05, 1.4] { _ = trackingLoss.observe(pose: center, at: time) }
+        check(trackingLoss.interruptEnrollmentTurn(at: 1.75), "short quality loss does not erase the turn")
+        check(!trackingLoss.interruptEnrollmentTurn(at: 2.65), "rejected frames cannot extend the grace period")
+        check(trackingLoss.observe(pose: right, at: 2.7) == .waitingForCenter, "long quality loss requires a fresh center")
         var stale = FaceHeadMovementChallenge(direction: .right, issuedAt: 0)!
         _ = stale.observe(pose: center, at: 0); _ = stale.observe(pose: center, at: 0.35)
         check(stale.observe(pose: right, at: 2) == .waitingForCenter, "long frame gap resets continuity")
@@ -144,6 +195,13 @@ import ImageIO
             for x in 0..<112 { let (r,g,b)=color(x,y); row[x*4]=b;row[x*4+1]=g;row[x*4+2]=r;row[x*4+3]=255 }
         }
         return pixels
+    }
+}
+
+private extension Optional {
+    func unwrapFixture() throws -> Wrapped {
+        guard let value = self else { throw CocoaError(.fileReadCorruptFile) }
+        return value
     }
 }
 

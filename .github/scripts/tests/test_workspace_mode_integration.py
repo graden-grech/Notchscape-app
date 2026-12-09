@@ -11,7 +11,9 @@ class WorkspaceModeIntegrationTests(unittest.TestCase):
 
     def test_manager_never_rewrites_saved_preferences(self):
         manager = self.source("managers/WorkspaceModeManager.swift")
-        self.assertNotIn("Defaults[", manager)
+        selected_apps = "let selected = Set(Defaults[.presentationHiddenAppBundleIDs])"
+        self.assertEqual(manager.count(selected_apps), 1)
+        self.assertNotIn("Defaults[", manager.replace(selected_apps, "", 1))
         self.assertNotIn("UserDefaults", manager)
         self.assertIn("NSWorkspace.didWakeNotification", manager)
         self.assertIn(".NSSystemClockDidChange", manager)

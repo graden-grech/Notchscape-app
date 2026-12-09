@@ -45,10 +45,10 @@ struct NotchSettingsDestination: Identifiable {
     /// one parent row for related settings in the sidebar.
     static func parentID(for id: String) -> String {
         switch id {
-        case "Weather", "Themes", "HomeLayout", "AppIcon", "Effects": "Appearance"
+        case "Weather", "Themes", "HomeLayout", "AppIcon", "Effects", "DesktopWeather": "Appearance"
         case "MediaAppearance": "Media"
         case "Agents", "Sports": "Activities"
-        case "Shortcuts", "Shelf", "ScreenBridge": "Tools"
+        case "Shortcuts", "Shelf": "Tools"
         case "Battery", "HUD": "System"
         default: id
         }
@@ -104,19 +104,21 @@ struct NotchSettingsDestination: Identifiable {
         .init(id: "HomeLayout", title: "Home Layout", symbol: "rectangle.3.group.fill", color: "blue", keywords: "home tiles arrange reorder quick actions tabs buttons layout transparency original refined backgrounds"),
         .init(id: "AppIcon", title: "App Icon", symbol: "app.fill", color: "purple", keywords: "icon dock logo seasonal branding follows theme"),
         .init(id: "Effects", title: "Effects & Mirror", symbol: "sparkles", color: "cyan", keywords: "snow snowfall desktop winter mirror camera shape detail"),
+        .init(id: "DesktopWeather", title: "Desktop Weather", symbol: "cloud.sun.fill", color: "cyan", keywords: "desktop snow snowfall snowman rain leaves petals mounds piles wind wallpaper seasonal winter spring summer fall autumn effects"),
         .init(id: "MediaAppearance", title: "Player Appearance", symbol: "music.note", color: "pink", keywords: "music color slider visualizer spectrogram album tint lottie animation"),
         .init(id: "Store", title: "Add-ons", symbol: "square.stack.3d.up.fill", color: "blue", keywords: "store download install plugins extensions feature packs holiday civic government dock widgets face unlock advanced"),
         .init(id: "Dock", title: "Dock", symbol: "dock.rectangle", color: "indigo", keywords: "launcher apps folders widgets cards pinned reorder glass workspace clock battery calendar"),
         .init(id: "Media", title: "Media", symbol: "play.rectangle.fill", color: "pink", keywords: "music spotify playback album lightsaber override"),
         .init(id: "Calendar", title: "Calendar", symbol: "calendar", color: "red", keywords: "events appointments permissions"),
         .init(id: "Tools", title: "Tools & Shortcuts", symbol: "square.grid.2x2.fill", color: "indigo", keywords: "clipboard notes devices bluetooth audio text capture ocr links tracking color picker eyedropper utilities"),
-        .init(id: "ScreenBridge", title: "Connected Devices", symbol: "desktopcomputer", color: "blue", keywords: "screenbridge windows pc mouse keyboard sharing pairing monitors"),
+        .init(id: "HomeAssistant", title:"Home Assistant",symbol:"house.and.flag.fill",color:"blue",keywords:"smart home lights switches climate scenes thermostat automation sensors"),
+        .init(id: "ScreenBridge", title: "Computer Connect", symbol: "desktopcomputer", color: "blue", keywords: "screenbridge connected devices windows pc mouse keyboard sharing pairing monitors"),
         .init(id: "Wallpapers", title: "Wallpapers", symbol: "photo.on.rectangle.angled", color: "cyan", keywords: "macscapes background desktop rotation shuffle favorites macos windows seasons"),
         .init(id: "Agents", title: "AI Agents", symbol: "sparkles", color: "purple", keywords: "codex claude limits usage tokens hooks status"),
         .init(id: "Weather", title: "Weather", symbol: "cloud.sun.fill", color: "blue", keywords: "location forecast city temperature celsius fahrenheit"),
         .init(id: "Sports", title: "Sports", symbol: "sportscourt.fill", color: "green", keywords: "teams league scores games"),
         .init(id: "Activities", title: "Live Activities", symbol: "waveform.path.ecg", color: "pink", keywords: "notifications priority alerts music timer focus lock privacy"),
-        .init(id: "System", title: "System & Power", symbol: "gauge.with.dots.needle.50percent", color: "gray", keywords: "cpu memory storage monitor stats thermal fans"),
+        .init(id: "System", title: "System & Power", symbol: "gauge.with.dots.needle.50percent", color: "gray", keywords: "cpu memory storage monitor stats thermal fans rendering mode performance balanced low impact animations"),
         .init(id: "HUD", title: "HUDs", symbol: "dial.medium.fill", color: "cyan", keywords: "volume brightness accessibility permissions interceptor restart"),
         .init(id: "Battery", title: "Battery", symbol: "battery.100.bolt", color: "green", keywords: "power charging energy"),
         .init(id: "Shelf", title: "Shelf", symbol: "tray.fill", color: "blue", keywords: "files drop airdrop sharing"),

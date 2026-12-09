@@ -71,16 +71,36 @@ struct FaceHeadMovementChallenge: Sendable {
     let direction: FaceHeadTurnDirection
     let issuedAt: TimeInterval
     let expiresAt: TimeInterval
+    private let guidedEnrollment: Bool
+    var isGuidedEnrollment: Bool { guidedEnrollment }
     private(set) var progress: FaceHeadChallengeProgress = .waitingForCenter
     private var lastTimestamp: TimeInterval?
+    private var lastValidTimestamp: TimeInterval?
     private var dwellStarted: TimeInterval?
     private var dwellSamples = 0
+    private var enrollmentTurnSign: FloatingPointSign?
+
+    /// A single tracked face can briefly blur while moving. This discards the
+    /// entire pose hold, but gives the user a moment to recover the current step.
+    mutating func interruptEnrollmentTurn(at timestamp: TimeInterval) -> Bool {
+        guard guidedEnrollment, case .turn = progress, timestamp < expiresAt,
+              let lastValidTimestamp, timestamp > lastValidTimestamp,
+              timestamp - lastValidTimestamp <= 1.2 else { return false }
+        clearDwell()
+        return true
+    }
+    var enrollmentHoldProgress: Double? {
+        guard guidedEnrollment, let dwellStarted, let lastTimestamp else { return nil }
+        let settling = min(1, (lastTimestamp - dwellStarted) / 0.5)
+        return 0.25 * settling + 0.75 * Double(dwellSamples) / 3
+    }
 
     init?(id: UUID = UUID(), direction: FaceHeadTurnDirection, issuedAt: TimeInterval,
-          duration: TimeInterval = 12) {
-        guard issuedAt.isFinite, issuedAt >= 0, duration.isFinite, (5...20).contains(duration),
+          duration: TimeInterval = 12, guidedEnrollment: Bool = false) {
+        guard issuedAt.isFinite, issuedAt >= 0, duration.isFinite, (5...(guidedEnrollment ? 45 : 20)).contains(duration),
               (issuedAt + duration).isFinite else { return nil }
         self.id = id; self.direction = direction; self.issuedAt = issuedAt; expiresAt = issuedAt + duration
+        self.guidedEnrollment = guidedEnrollment
     }
 
     mutating func observe(pose: FaceCameraPose?, at timestamp: TimeInterval) -> FaceHeadChallengeProgress {
@@ -90,8 +110,9 @@ struct FaceHeadMovementChallenge: Sendable {
         if let lastTimestamp, timestamp - lastTimestamp > 1.2 { reset() }
         lastTimestamp = timestamp
         guard let pose, pose.permitsAlignment else { reset(); return progress }
+        lastValidTimestamp = timestamp
         let centered = abs(pose.yaw) <= 0.13
-        let turned = pose.yaw * Double(direction.rawValue) >= 0.30
+        let turned = guidedEnrollment ? abs(pose.yaw) >= 0.24 : pose.yaw * Double(direction.rawValue) >= 0.30
         let expected: Bool
         switch progress {
         case .waitingForCenter, .returnToCenter: expected = centered
@@ -101,11 +122,19 @@ struct FaceHeadMovementChallenge: Sendable {
             return progress
         case .expired: return progress
         }
-        guard expected else { dwellStarted = nil; dwellSamples = 0; return progress }
+        guard expected else { clearDwell(); return progress }
+        if guidedEnrollment, case .turn = progress {
+            if let enrollmentTurnSign, enrollmentTurnSign != pose.yaw.sign { clearDwell() }
+            enrollmentTurnSign = pose.yaw.sign
+        }
         if dwellStarted == nil { dwellStarted = timestamp }
+        let heldFor = timestamp - (dwellStarted ?? timestamp)
+        // Adapted from Glance's MIT-licensed enrollment controller: let the
+        // user settle into the pose before counting three matching frames.
+        if guidedEnrollment && heldFor < 0.5 { return progress }
         dwellSamples += 1
-        guard dwellSamples >= 2, timestamp - (dwellStarted ?? timestamp) >= 0.18 else { return progress }
-        dwellStarted = nil; dwellSamples = 0
+        guard dwellSamples >= (guidedEnrollment ? 3 : 2), heldFor >= 0.18 else { return progress }
+        clearDwell()
         switch progress {
         case .waitingForCenter: progress = .turn(direction)
         case .turn: progress = .returnToCenter
@@ -116,7 +145,15 @@ struct FaceHeadMovementChallenge: Sendable {
     }
 
     private mutating func reset() {
-        progress = .waitingForCenter; dwellStarted = nil; dwellSamples = 0
+        progress = .waitingForCenter
+        lastValidTimestamp = nil
+        clearDwell()
+    }
+
+    private mutating func clearDwell() {
+        dwellStarted = nil
+        dwellSamples = 0
+        enrollmentTurnSign = nil
     }
 }
 

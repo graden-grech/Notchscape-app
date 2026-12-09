@@ -27,6 +27,34 @@ struct SettingsView: View {
         NotchSettingsDestination.destinations(matching: search, accountsEnabled: AccountFeaturePolicy.enabled)
             .filter { $0.id != "FaceUnlock" || FaceUnlockManager.featureEnabled }
     }
+    private static let sidebarGroups: [(title: String, ids: [String])] = [
+        ("Workspace", ["General", "Modes", "Activities", "Media", "Calendar", "Tools"]),
+        ("Personalization", ["Appearance", "Wallpapers", "Dock", "Store"]),
+        ("Connections", ["ScreenBridge", "HomeAssistant", "Account"]),
+        ("System", ["System", "FaceUnlock", "Advanced", "About"])
+    ]
+
+    private var groupedDestinations: [(offset: Int, title: String, items: [NotchSettingsDestination])] {
+        let available = destinations
+        var groups = Self.sidebarGroups.enumerated().compactMap { offset, group -> (Int, String, [NotchSettingsDestination])? in
+            let items = group.ids.compactMap { id in available.first { $0.id == id } }
+            return items.isEmpty ? nil : (offset, group.title, items)
+        }
+        let groupedIDs = Set(Self.sidebarGroups.flatMap(\.ids))
+        let extra = available.filter { !groupedIDs.contains($0.id) }
+        if !extra.isEmpty { groups.append((Self.sidebarGroups.count, "More", extra)) }
+        return groups
+    }
+
+    private func sidebarRows(_ items: [NotchSettingsDestination]) -> some View {
+        ForEach(items) { destination in
+            NavigationLink(value: destination.id) {
+                SettingsSidebarItem(destination.title, symbol: destination.symbol, color: sidebarColor(destination.color),
+                                    breadcrumb: isSearching ? destination.parentTitle : nil)
+            }
+        }
+    }
+
     private var sidebarSelection: Binding<String> {
         Binding(get: {
             isSearching ? selectedTab : NotchSettingsDestination.parentID(for: selectedTab)
@@ -77,16 +105,17 @@ struct SettingsView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: sidebarSelection) {
-                ForEach(destinations) { destination in
-                    NavigationLink(value: destination.id) {
-                        SettingsSidebarItem(destination.title, symbol: destination.symbol, color: sidebarColor(destination.color),
-                                            breadcrumb: isSearching ? destination.parentTitle : nil)
+                if isSearching {
+                    sidebarRows(destinations)
+                } else {
+                    ForEach(groupedDestinations, id: \.offset) { group in
+                        Section(group.title) { sidebarRows(group.items) }
                     }
                 }
             }
             .overlay {
                 if destinations.isEmpty {
-                    Text("No matching settings").font(.callout).foregroundStyle(.secondary).padding()
+                    ContentUnavailableView.search(text: search)
                 }
             }
             .listStyle(SidebarListStyle())
@@ -122,12 +151,16 @@ struct SettingsView: View {
                     Appearance(page: .icon)
                 case "Effects":
                     Appearance(page: .effects)
+                case "DesktopWeather":
+                    Form { DesktopSnowSettings() }
                 case "MediaAppearance":
                     Appearance(page: .media)
                 case "Media":
                     Media()
                 case "Calendar":
                     CalendarSettings()
+                case "HomeAssistant":
+                    HomeAssistantSettingsView()
                 case "ScreenBridge":
                     ScreenBridgeSettingsView()
                 case "Tools":
@@ -186,6 +219,9 @@ struct SettingsView: View {
         .background(ThemeSettingsBackground(accent: currentAccent, isThemed: appTheme != .system))
         .accentColor(currentAccent)
         .tint(currentAccent)
+        .onReceive(navigation.$selection.dropFirst()) { _ in
+            if !search.isEmpty { search = "" }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .notchSettingsSectionRequested)) { notification in
             if let section = notification.object as? String,
                NotchSettingsDestination.all.contains(where: { $0.id == section && ($0.id != "Account" || AccountFeaturePolicy.enabled) }) {
@@ -277,6 +313,7 @@ struct SystemSettings: View {
                 SettingsSubpageLink(destinationID: "Battery")
                 SettingsSubpageLink(destinationID: "HUD")
             }
+            PerformanceSettingsSection()
             Section {
                 Toggle("Show System tab in the notch", isOn: $systemDashboardEnabled)
                 LabeledContent("Sampling", value: "While this tab or a menu bar module is visible")
@@ -323,6 +360,8 @@ struct GeneralSettings: View {
     @Default(.nonNotchPresentation) var nonNotchPresentation
     @Default(.notchHeight) var notchHeight
     @Default(.notchHeightMode) var notchHeightMode
+    @Default(.menubarIcon) private var showMenuBarIcon
+    @Default(.showDockIcon) private var showDockIcon
     @Default(.showOnAllDisplays) var showOnAllDisplays
     @Default(.showOnExternalDisplays) var showOnExternalDisplays
     @Default(.automaticallySwitchDisplay) var automaticallySwitchDisplay
@@ -339,23 +378,21 @@ struct GeneralSettings: View {
                 Text("A quick guide to making Notchscape yours. Skip any time.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            PerformanceSettingsSection()
-            MenuBarModuleSettingsSection()
             Section {
-                Toggle(isOn: Binding(
-                    get: { Defaults[.menubarIcon] },
-                    set: { Defaults[.menubarIcon] = $0 }
-                )) {
-                    Text("Show menu bar icon")
+                Toggle("Show menu bar icon", isOn: $showMenuBarIcon)
+                Toggle("Show Dock icon", isOn: $showDockIcon)
+                if !showDockIcon {
+                    Text(showMenuBarIcon
+                         ? "Open Settings from the notch or menu bar."
+                         : "Open Settings from the notch or launch Notchscape from Applications.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                .tint(.effectiveAccent)
-                Defaults.Toggle(key: .showDockIcon) {
-                    Text("Show Dock icon")
-                }
-                Text("When hidden, open Settings from the notch or menu bar. You can remove any pinned Dock shortcut separately.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 LaunchAtLogin.Toggle("Launch at login")
+            } header: {
+                Text("Startup & Access")
+            }
+
+            Section {
                 Group {
                 Defaults.Toggle(key: .showOnAllDisplays) {
                     Text("Show on all displays")
@@ -388,13 +425,15 @@ struct GeneralSettings: View {
                 }
                 .disabled(!showOnExternalDisplays)
                 .opacity(showOnExternalDisplays ? 1 : 0.42)
-            } header: {
-                Text("System features")
-            }
-
-            Section {
                 Toggle("Show on external displays", isOn: $showOnExternalDisplays)
                     .accessibilityHint("Hides the notch and Dynamic Island on external monitors without changing your saved layout.")
+                Defaults.Toggle(key: .externalMenuBarRevealEnabled) {
+                    Text("Menu bar arrow on external displays")
+                }
+                .disabled(!showOnExternalDisplays)
+                .opacity(showOnExternalDisplays ? 1 : 0.42)
+                Text("Use the arrow in the open notch to move it below the menu bar and reach macOS or Bartender items.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if !showOnExternalDisplays {
                     Label("External displays are off", systemImage: "display.slash")
                         .font(.callout.weight(.semibold))
@@ -491,6 +530,7 @@ struct GeneralSettings: View {
             NotchBehaviour()
 
             gestureControls()
+            MenuBarModuleSettingsSection()
         }
         .accentColor(.effectiveAccent)
         .navigationTitle("General")
@@ -1651,6 +1691,7 @@ struct SportsSettings: View {
 
 struct WeatherSettings: View {
     @ObservedObject private var manager = WeatherManager.shared
+    @Default(.weatherEnabled) private var weatherEnabled
     @Default(.weatherUseCurrentLocation) private var useCurrentLocation
     @Default(.weatherLocation) private var location
     @Default(.weatherUseCelsius) private var useCelsius
@@ -1658,19 +1699,22 @@ struct WeatherSettings: View {
 
     var body: some View {
         Form {
-            Section {
-                Defaults.Toggle(key: .weatherEnabled) {
-                    Text("Show weather")
+            Section("Forecast Tile") {
+                Toggle("Show weather", isOn: $weatherEnabled)
+                Picker("Placement", selection: $weatherOnLiveTab) {
+                    Text("Home").tag(false)
+                    Text("Live").tag(true)
                 }
+                .pickerStyle(.segmented)
+                .disabled(!weatherEnabled)
+
+                if weatherEnabled && !weatherOnLiveTab {
+                    SettingsSubpageLink(destinationID: "HomeLayout", subtitle: "Arrange the Weather tile on Home")
+                }
+            }
+            Section {
                 Toggle("Use current location", isOn: $useCurrentLocation)
                     .onChange(of: useCurrentLocation) { manager.refresh() }
-
-                Toggle("Show on Live tab", isOn: $weatherOnLiveTab)
-
-                if !weatherOnLiveTab {
-                    Text("Reorder or hide the Weather tile in Appearance → Home layout.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
 
                 if !useCurrentLocation {
                     TextField("City or postal code", text: $location)
@@ -1721,6 +1765,9 @@ struct WeatherSettings: View {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 }
+            }
+            Section("Desktop") {
+                SettingsSubpageLink(destinationID: "DesktopWeather", subtitle: "Choose decorative snow, rain, petals or leaves")
             }
             Section {
                 Link("Weather data by Open-Meteo", destination: URL(string: "https://open-meteo.com/")!)
@@ -2417,7 +2464,6 @@ struct Appearance: View {
     }
 
     @ViewBuilder private var effectsSettings: some View {
-        DesktopSnowSettings()
         Section {
             Defaults.Toggle("Quiet scene detail", key: .themeDetailsEnabled)
             Text("Adds a small, static motif to the six palette themes. Off by default; no animation, particles, audio, or background work. Low-impact mode hides the extra detail.")

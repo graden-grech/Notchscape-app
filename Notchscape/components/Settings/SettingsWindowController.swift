@@ -101,7 +101,7 @@ class SettingsWindowController: NSWindowController {
     }
     
     func showWindow(section: String? = nil) {
-        if let section { NotchSettingsNavigation.shared.select(section) }
+        NotchSettingsNavigation.shared.select(section ?? "General")
         // If window is already visible, bring it to front properly
         if window?.isVisible == true {
             NSApp.activate(ignoringOtherApps: true)

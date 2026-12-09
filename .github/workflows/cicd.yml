@@ -39,6 +39,15 @@ jobs:
         dotnet-version: 10.0.x
     - name: Check ScreenBridge protocol and lifecycle
       run: bash tests/test_screenbridge.sh
+    - name: Check Home Assistant endpoint validation and priority
+      run: |
+        set -euo pipefail
+        swiftc -swift-version 6 Notchscape/ScreenBridge/HomeAssistantEndpointPolicy.swift \
+          tests/HomeAssistantEndpointPolicyTests.swift -o "$RUNNER_TEMP/home-assistant-endpoints"
+        "$RUNNER_TEMP/home-assistant-endpoints"
+        swiftc -swift-version 6 Notchscape/ScreenBridge/HomeAssistantCatalog.swift \
+          tests/HomeAssistantCatalogTests.swift -o "$RUNNER_TEMP/home-assistant-catalog"
+        "$RUNNER_TEMP/home-assistant-catalog"
     - name: Keep unfinished accounts out of public builds
       run: python3 .github/scripts/verify_public_feature_flags.py Notchscape/Info.plist
     - name: Check customization policies
@@ -109,6 +118,12 @@ jobs:
           Notchscape/models/WindowGeometry.swift \
           tests/WorkspaceToolsPolicyTests.swift -o "$RUNNER_TEMP/workspace-tools-tests"
         "$RUNNER_TEMP/workspace-tools-tests"
+    - name: Check private file encryption and output safety
+      run: |
+        set -euo pipefail
+        swiftc -swift-version 6 Notchscape/models/PrivateFileEncryption.swift \
+          tests/PrivateFileEncryptionTests.swift -o "$RUNNER_TEMP/private-file-encryption-tests"
+        "$RUNNER_TEMP/private-file-encryption-tests"
     - name: Check bounded appearance recipe import and export policies
       run: |
         set -euo pipefail

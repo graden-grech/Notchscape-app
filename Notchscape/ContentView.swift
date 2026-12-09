@@ -37,6 +37,7 @@ struct ContentView: View {
     @ObservedObject private var notchTimer = NotchTimerManager.shared
     @ObservedObject private var privacyMonitor = PrivacyActivityMonitor.shared
     @ObservedObject private var modes = WorkspaceModeManager.shared
+    @ObservedObject private var computerConnect = ScreenBridgeManager.shared
     @State private var hoverTask: Task<Void, Never>?
     @State private var isHovering: Bool = false
     @State private var anyDropDebounceTask: Task<Void, Never>?
@@ -77,8 +78,41 @@ struct ContentView: View {
     @Default(.quickActions) private var quickActions
     @ObservedObject private var performance = AppPerformanceManager.shared
 
-    // Shared interactive spring for movement/resizing to avoid conflicting animations
-    private let animationSpring = Animation.interactiveSpring(response: 0.38, dampingFraction: 0.8, blendDuration: 0)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var motionEnabled: Bool { !reduceMotion && !performance.suppressAnimations }
+    private var surfaceMotion: Animation? {
+        motionEnabled ? .smooth(duration: vm.notchState == .open ? 0.34 : 0.28) : nil
+    }
+    private var settleMotion: Animation? { motionEnabled ? .smooth(duration: 0.25) : nil }
+    private var activityMotion: Animation? {
+        motionEnabled && modes.active?.hidesPrivateContent != true ? .smooth(duration: 0.28) : nil
+    }
+
+    private struct SurfaceState: Equatable {
+        let open: Bool
+        let size: CGSize
+    }
+
+    private struct ActivityVisibility: Equatable {
+        let calendar, timer, privacy, sports, weather, download, completedDownload, music, connected: Bool
+    }
+
+    private var activityVisibility: ActivityVisibility {
+        ActivityVisibility(
+            calendar: upcomingCalendarActivity != nil, timer: timerActivityIsVisible,
+            privacy: privacyActivityIsVisible, sports: activeSportsGame != nil,
+            weather: activeWeatherAlert != nil, download: activeDownload != nil,
+            completedDownload: downloadWatcher.recentlyCompletedName != nil && liveActivitiesEnabled
+                && modeAllows(.download) && activityProfile != .focus && activityProfile != .minimal,
+            music: hasMusicActivity, connected: computerConnectActivityVisible
+        )
+    }
+
+    private struct AgentMotionState: Equatable {
+        let id: String
+        let state: AgentActivityState
+    }
 
     private let extendedHoverPadding: CGFloat = 30
     private let zeroHeightHoverPadding: CGFloat = 10
@@ -87,9 +121,9 @@ struct ContentView: View {
 
     private var agentActivityTransition: AnyTransition {
         .asymmetric(
-            insertion: .scale(scale: 0.82, anchor: .top).combined(with: .opacity),
-            removal: .move(edge: .top)
-                .combined(with: .scale(scale: 0.55, anchor: .top))
+            insertion: .scale(scale: 0.92, anchor: .top).combined(with: .opacity),
+            removal: .offset(y: -4)
+                .combined(with: .scale(scale: 0.88, anchor: .top))
                 .combined(with: .opacity)
         )
     }
@@ -105,7 +139,8 @@ struct ContentView: View {
             topCornerRadius: topCornerRadius,
             bottomCornerRadius: ((vm.notchState == .open) && Defaults[.cornerRadiusScaling])
                 ? expandedBottomCornerRadius
-                : cornerRadiusInsets.closed.bottom
+                : cornerRadiusInsets.closed.bottom,
+            detached: vm.menuBarRevealed || overflowMusicOffset > 0 ? 1 : 0
         )
     }
 
@@ -243,6 +278,17 @@ struct ContentView: View {
             && !vm.hideOnClosed
     }
 
+    private var overflowMusicOffset: CGFloat {
+        guard vm.menuBarOverflowExpanded, vm.notchState == .closed, hasMusicActivity,
+              !coordinator.sneakPeek.show || coordinator.sneakPeek.type == .music,
+              let screen = vm.screenUUID.flatMap({ NSScreen.screen(withUUID: $0) }) else { return 0 }
+        return max(NSStatusBar.system.thickness, screen.safeAreaInsets.top) + 4
+    }
+
+    private var computerConnectActivityVisible: Bool {
+        computerConnect.connected && computerConnect.showConnectionActivity && liveActivitiesEnabled &&
+        modes.active?.hidesPrivateContent != true && !vm.hideOnClosed
+    }
     private var computedChinWidth: CGFloat {
         var chinWidth: CGFloat = vm.closedNotchSize.width
 
@@ -267,6 +313,8 @@ struct ContentView: View {
         } else if vm.notchState == .closed && hasMusicActivity
         {
             chinWidth += (2 * max(0, vm.effectiveClosedNotchHeight - 12) + 20)
+        } else if computerConnectActivityVisible && vm.notchState == .closed {
+            chinWidth += 2 * max(20,vm.effectiveClosedNotchHeight)
         } else if !coordinator.expandingView.show && vm.notchState == .closed
             && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace]
             && !vm.hideOnClosed
@@ -317,7 +365,7 @@ struct ContentView: View {
                     .frame(
                         width: vm.notchState == .open ? vm.notchSize.width : nil,
                         height: vm.notchState == .open ? vm.notchSize.height : nil,
-                        alignment: sportsUsesPhysicalNotchLayout ? .center : .top
+                        alignment: sportsUsesPhysicalNotchLayout && !(vm.notchState == .open && (coordinator.currentView == .computerConnect || coordinator.currentView == .homeAssistant)) ? .center : .top
                     )
                     // Apply the mask after the final frame. Flexible Home/Live
                     // content can otherwise grow beyond the earlier mask and
@@ -346,14 +394,8 @@ struct ContentView: View {
                             ? .black.opacity(0.7) : .clear,
                         radius: Defaults[.cornerRadiusScaling] ? 6 : 4
                     )
-                    .conditionalModifier(true) { view in
-                        let openAnimation = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
-                        let closeAnimation = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
-                        
-                        return view
-                            .animation(vm.notchState == .open ? openAnimation : closeAnimation, value: vm.notchState)
-                            .animation(.smooth, value: gestureProgress)
-                    }
+                    .animation(surfaceMotion, value: SurfaceState(open: vm.notchState == .open, size: vm.notchSize))
+                    .animation(settleMotion, value: vm.menuBarRevealed)
                     .conditionalModifier(usesNotchlessIslandPresentation) { view in
                         view.contentShape(
                             RoundedRectangle(
@@ -366,6 +408,9 @@ struct ContentView: View {
                     }
                     .conditionalModifier(!usesNotchlessIslandPresentation) { view in
                         view.contentShape(currentNotchShape)
+                    }
+                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
+                        vm.pointerSurfaceSize = size
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Notch menu")
@@ -391,13 +436,13 @@ struct ContentView: View {
                             }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: .sharingDidFinish)) { _ in
-                        if vm.notchState == .open && !isHovering && !vm.isBatteryPopoverActive {
+                        if vm.notchState == .open && !vm.menuBarRevealed && !isHovering && !vm.isBatteryPopoverActive {
                             hoverTask?.cancel()
                             hoverTask = Task {
                                 try? await Task.sleep(for: .milliseconds(100))
                                 guard !Task.isCancelled else { return }
                                 await MainActor.run {
-                                    if self.vm.notchState == .open && !self.isHovering && !self.vm.isBatteryPopoverActive && !SharingStateManager.shared.preventNotchClose {
+                                    if self.vm.notchState == .open && !self.vm.menuBarRevealed && !self.isHovering && !self.vm.isBatteryPopoverActive && !SharingStateManager.shared.preventNotchClose {
                                         self.vm.close()
                                     }
                                 }
@@ -405,11 +450,8 @@ struct ContentView: View {
                         }
                     }
                     .onChange(of: vm.notchState) { _, newState in
-                        if newState == .closed && isHovering {
-                            withAnimation {
-                                isHovering = false
-                            }
-                        }
+                        computerConnect.updateNotchProtection(width: vm.notchSize.width, open: newState == .open)
+                        if newState == .closed { isHovering = false }
                     }
                     .onChange(of: vm.isBatteryPopoverActive) {
                         if !vm.isBatteryPopoverActive && !isHovering && vm.notchState == .open && !SharingStateManager.shared.preventNotchClose {
@@ -433,7 +475,7 @@ struct ContentView: View {
                             Button(vm.isEditingHomeLayout ? "Done Editing Home" : "Edit Home…", systemImage: "square.grid.2x2") {
                                 Defaults[.homeWidgetOrder] = HomeLayoutPolicy.normalized(Defaults[.homeWidgetOrder],
                                     legacyWeatherPosition: Defaults[.weatherTilePosition].rawValue)
-                                withAnimation(.smooth(duration: 0.2)) { vm.isEditingHomeLayout.toggle() }
+                                withAnimation(settleMotion) { vm.isEditingHomeLayout.toggle() }
                             }.disabled(modes.active?.homePriority.isEmpty == false || modes.active?.hidesPrivateContent == true)
                             Button("Home Layout Settings…", systemImage: "slider.horizontal.3") {
                                 SettingsWindowController.shared.showWindow(section: "Appearance")
@@ -452,6 +494,18 @@ struct ContentView: View {
                         //                    }
                         //                    .keyboardShortcut("E", modifiers: .command)
                     }
+                    .offset(y: overflowMusicOffset)
+                    .overlay(alignment: .top) {
+                        if overflowMusicOffset > 0 {
+                            Color.clear
+                                .frame(width: vm.closedNotchSize.width, height: vm.closedNotchSize.height)
+                                .contentShape(Rectangle())
+                                .onHover(perform: handleHover)
+                                .onTapGesture(perform: doOpen)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .animation(settleMotion, value: overflowMusicOffset)
                 if vm.chinHeight > 0 {
                     Rectangle()
                         .fill(Color.black.opacity(0.01))
@@ -460,6 +514,9 @@ struct ContentView: View {
             }
         }
         .padding(.bottom, 8)
+        .onChange(of: overflowMusicOffset, initial: true) { _, offset in
+            vm.pointerSurfaceOffset = offset
+        }
         .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
         .compositingGroup()
         .scaleEffect(
@@ -468,30 +525,27 @@ struct ContentView: View {
             y: gestureScale,
             anchor: .top
         )
-        .animation(.smooth, value: gestureProgress)
-        .animation(.snappy(duration: 0.48, extraBounce: 0.04), value: activeAgentActivity?.state)
-        .animation(.snappy(duration: 0.5, extraBounce: 0.08), value: activeSportsBanner)
+        .animation(activityMotion, value: activityVisibility)
+        .animation(activityMotion, value: activeAgentActivity.map { AgentMotionState(id: $0.id, state: $0.state) })
+        .animation(activityMotion, value: activeSportsBanner?.id)
         .background(dragDetector)
         .preferredColorScheme(.dark)
         .tint(Color(nsColor: NSColor.resolvedAccent(theme: appTheme, customEnabled: useCustomAccentColor, customData: customAccentColorData)))
-        .transaction { if performance.suppressAnimations { $0.animation = nil; $0.disablesAnimations = true } }
+        .transaction { if !motionEnabled { $0.animation = nil; $0.disablesAnimations = true } }
         .environmentObject(vm)
         .task {
+            computerConnect.updateNotchProtection(width: vm.notchSize.width, open: vm.notchState == .open)
+            computerConnect.nowPlayingProvider = {
+                let music=MusicManager.shared
+                return (music.isPlayerIdle ? "" : music.songTitle,music.isPlayerIdle ? "" : music.artistName,music.isPlaying)
+            }
             if sportsActivitiesEnabled { sportsManager.start() }
         }
         .onChange(of: sportsActivitiesEnabled) { _, _ in
             sportsManager.configurationChanged()
         }
-        .onChange(of: weatherOnLiveTab) { _, _ in
-            withAnimation(animationSpring) {
-                vm.refreshOpenNotchSize()
-            }
-        }
-        .onChange(of: appTheme) { _, _ in
-            withAnimation(animationSpring) {
-                vm.refreshOpenNotchSize()
-            }
-        }
+        .onChange(of: weatherOnLiveTab) { _, _ in vm.refreshOpenNotchSize() }
+        .onChange(of: appTheme) { _, _ in vm.refreshOpenNotchSize() }
         .onChange(of: hiddenHomeWidgets) { _, _ in vm.refreshOpenNotchSize() }
         .onChange(of: modes.session) { _, session in
             hoverTask?.cancel(); hoverTask = nil
@@ -501,11 +555,7 @@ struct ContentView: View {
             }
         }
         .onChange(of: quickActions) { _, _ in vm.refreshOpenNotchSize() }
-        .onChange(of: weatherEnabled) { _, _ in
-            withAnimation(animationSpring) {
-                vm.refreshOpenNotchSize()
-            }
-        }
+        .onChange(of: weatherEnabled) { _, _ in vm.refreshOpenNotchSize() }
         .onChange(of: vm.anyDropZoneTargeting) { _, isTargeted in
             anyDropDebounceTask?.cancel()
 
@@ -603,11 +653,8 @@ struct ContentView: View {
                                 !vm.hideOnClosed {
                           DownloadLiveActivity(download: download, completedName: nil)
                               .transition(.scale(scale: 0.9).combined(with: .opacity))
-                      } else if let completedName = downloadWatcher.recentlyCompletedName,
-                                modeAllows(.download),
-                                liveActivitiesEnabled,
-                                activityProfile != .focus,
-                                activityProfile != .minimal,
+                      } else if activityVisibility.completedDownload,
+                                let completedName = downloadWatcher.recentlyCompletedName,
                                 vm.notchState == .closed,
                                 !vm.hideOnClosed {
                           DownloadLiveActivity(download: nil, completedName: completedName)
@@ -620,6 +667,17 @@ struct ContentView: View {
                       } else if vm.notchState == .closed && hasMusicActivity {
                           MusicLiveActivity()
                               .frame(alignment: .center)
+                              .transition(.opacity)
+                      } else if computerConnectActivityVisible && vm.notchState == .closed {
+                          HStack(spacing:0) {
+                              Image(systemName:"desktopcomputer").font(.system(size:13,weight:.semibold)).foregroundStyle(.green)
+                                  .frame(width:max(20,vm.effectiveClosedNotchHeight))
+                              Color.clear.frame(width:vm.closedNotchSize.width-20)
+                              Image(systemName:"link").font(.system(size:11,weight:.medium)).foregroundStyle(.green)
+                                  .frame(width:max(20,vm.effectiveClosedNotchHeight))
+                          }.frame(height:vm.effectiveClosedNotchHeight)
+                              .transition(.opacity)
+                              .accessibilityLabel("Computer Connect connected")
                       } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace] && !vm.hideOnClosed  {
                           NotchscapeFaceAnimation()
                        } else if vm.notchState == .open {
@@ -678,6 +736,7 @@ struct ContentView: View {
                   view
                       .fixedSize()
               }
+              .layoutPriority(vm.notchState == .open && (coordinator.currentView == .computerConnect || coordinator.currentView == .homeAssistant) ? 1 : 0)
               .zIndex(2)
             if vm.notchState == .closed,
                !vm.hideOnClosed,
@@ -699,42 +758,52 @@ struct ContentView: View {
                     .padding(.top, sportsDropOffset)
                     .transition(
                         .asymmetric(
-                            insertion: .move(edge: .top)
-                                .combined(with: .scale(scale: 0.82, anchor: .top))
-                                .combined(with: .opacity),
-                            removal: .move(edge: .top)
-                                .combined(with: .scale(scale: 0.94, anchor: .top))
-                                .combined(with: .opacity)
+                            insertion: .offset(y: -8).combined(with: .opacity),
+                            removal: .offset(y: -4).combined(with: .opacity)
                         )
                     )
                     .zIndex(3)
             }
             if vm.notchState == .open {
-                VStack {
+                ZStack(alignment: .top) {
                     if modes.active?.hidesPrivateContent == true {
                         PresentationModePlaceholder()
                     } else {
-                    switch coordinator.currentView {
-                    case .home:
-                        NotchHomeView(albumArtNamespace: albumArtNamespace)
-                    case .live:
-                        LiveDashboardView()
-                    case .shelf:
-                        ShelfView()
-                    case .system:
-                        SystemDashboardView()
-                    case .tools:
-                        ProductivityHubView()
-                    case .wallpapers:
-                        WallpaperBrowserView()
-                    }
+                        Group {
+                            switch coordinator.currentView {
+                            case .home:
+                                NotchHomeView(albumArtNamespace: albumArtNamespace)
+                            case .live:
+                                LiveDashboardView()
+                            case .shelf:
+                                ShelfView()
+                            case .system:
+                                SystemDashboardView()
+                            case .tools:
+                                ProductivityHubView()
+                            case .computerConnect:
+                                ComputerConnectNotchView()
+                            case .homeAssistant:
+                                HomeAssistantNotchView()
+                            case .wallpapers:
+                                WallpaperBrowserView()
+                            }
+                        }
+                        .id(coordinator.currentView)
+                        .transition(.opacity)
                     }
                 }
-                .transition(
-                    .move(edge: .top)
-                        .combined(with: .opacity)
-                        .animation(.smooth(duration: 0.28))
-                )
+                .animation(motionEnabled ? .easeInOut(duration: 0.18) : nil, value: coordinator.currentView)
+                .transaction {
+                    if modes.active?.hidesPrivateContent == true {
+                        $0.animation = nil
+                        $0.disablesAnimations = true
+                    }
+                }
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .scale(scale: 0.985, anchor: .top)),
+                    removal: .opacity
+                ))
                 .zIndex(1)
                 .allowsHitTesting(vm.notchState == .open)
                 .opacity(gestureProgress != 0 ? 1.0 - min(abs(gestureProgress) * 0.1, 0.3) : 1.0)
@@ -1429,7 +1498,7 @@ struct ContentView: View {
             }
         }
         .frame(height: vm.effectiveClosedNotchHeight, alignment: .center)
-        .animation(.snappy(duration: 0.32, extraBounce: 0.12), value: activity.state)
+        .animation(activityMotion, value: activity.state)
     }
 
     @ViewBuilder
@@ -1449,9 +1518,8 @@ struct ContentView: View {
     }
 
     private func doOpen() {
-        withAnimation(animationSpring) {
-            vm.open()
-        }
+        guard vm.notchState == .closed else { return }
+        vm.open()
     }
 
     // MARK: - Hover Management
@@ -1465,7 +1533,7 @@ struct ContentView: View {
         hoverTask?.cancel()
         
         if hovering {
-            withAnimation(animationSpring) {
+            withAnimation(settleMotion) {
                 isHovering = true
             }
             
@@ -1496,11 +1564,12 @@ struct ContentView: View {
                 guard !Task.isCancelled else { return }
                 
                 await MainActor.run {
-                    withAnimation(animationSpring) {
+                    withAnimation(settleMotion) {
                         self.isHovering = false
                     }
                     
-                    if self.vm.notchState == .open && !self.vm.isBatteryPopoverActive && !SharingStateManager.shared.preventNotchClose {
+                    if self.vm.notchState == .open && !self.vm.menuBarRevealed && !self.vm.isMenuBarTransitioning
+                        && !self.vm.isMouseHovering() && !self.vm.isBatteryPopoverActive && !SharingStateManager.shared.preventNotchClose {
                         self.vm.close()
                     }
                 }
@@ -1512,54 +1581,41 @@ struct ContentView: View {
 
     private func handleDownGesture(translation: CGFloat, phase: NSEvent.Phase) {
         guard vm.notchState == .closed else { return }
-
-        if phase == .ended {
-            withAnimation(animationSpring) { gestureProgress = .zero }
-            return
-        }
-
-        withAnimation(animationSpring) {
-            gestureProgress = (translation / Defaults[.gestureSensitivity]) * 20
-        }
-
-        if translation > Defaults[.gestureSensitivity] {
-            if Defaults[.enableHaptics] {
-                haptics.toggle()
-            }
-            withAnimation(animationSpring) {
-                gestureProgress = .zero
-            }
+        let threshold = Defaults[.gestureSensitivity]
+        if phase != .cancelled && translation > threshold {
+            if Defaults[.enableHaptics] { haptics.toggle() }
+            withAnimation(surfaceMotion) { gestureProgress = .zero }
             doOpen()
+        } else {
+            updateGestureProgress(translation: translation, threshold: threshold, closing: false, phase: phase)
         }
     }
 
     private func handleUpGesture(translation: CGFloat, phase: NSEvent.Phase) {
         guard vm.notchState == .open && !vm.isHoveringCalendar else { return }
-
-        withAnimation(animationSpring) {
-            gestureProgress = (translation / Defaults[.gestureSensitivity]) * -20
-        }
-
-        if phase == .ended {
-            withAnimation(animationSpring) {
-                gestureProgress = .zero
-            }
-        }
-
-        if translation > Defaults[.gestureSensitivity] {
-            withAnimation(animationSpring) {
+        let threshold = Defaults[.gestureSensitivity]
+        if phase != .cancelled && translation > threshold && !SharingStateManager.shared.preventNotchClose {
+            hoverTask?.cancel()
+            withAnimation(surfaceMotion) {
                 isHovering = false
-            }
-            if !SharingStateManager.shared.preventNotchClose { 
                 gestureProgress = .zero
-                vm.close()
             }
-
-            if Defaults[.enableHaptics] {
-                haptics.toggle()
-            }
+            vm.close()
+            if Defaults[.enableHaptics] { haptics.toggle() }
+        } else {
+            updateGestureProgress(translation: translation, threshold: threshold, closing: true, phase: phase)
         }
     }
+
+    private func updateGestureProgress(translation: CGFloat, threshold: CGFloat, closing: Bool, phase: NSEvent.Phase) {
+        if phase == .ended || phase == .cancelled {
+            withAnimation(settleMotion) { gestureProgress = .zero }
+        } else if motionEnabled {
+            gestureProgress = CGFloat(NotchGestureLayoutPolicy.progress(
+                translation: Double(translation), threshold: Double(threshold), closing: closing))
+        }
+    }
+
 }
 
 struct FullScreenDropDelegate: DropDelegate {

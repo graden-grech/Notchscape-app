@@ -9,7 +9,7 @@ cleanup() {
   rm -rf "$TMP"
 }
 trap cleanup EXIT
-swiftc Notchscape/ScreenBridge/ScreenBridgeConnectionPolicy.swift Notchscape/ScreenBridge/ScreenBridgeWire.swift Notchscape/ScreenBridge/ScreenBridgeInput.swift Notchscape/ScreenBridge/ScreenBridgeManager.swift tests/ScreenBridgeIntegrationTests.swift -o "$TMP/integration"
+swiftc Notchscape/ScreenBridge/ScreenBridgeConnectionPolicy.swift Notchscape/ScreenBridge/ScreenBridgeWire.swift Notchscape/ScreenBridge/ScreenBridgeInput.swift Notchscape/ScreenBridge/ScreenBridgeAudio.swift Notchscape/ScreenBridge/ScreenBridgeVideo.swift Notchscape/ScreenBridge/SBVirtualDisplay.swift Notchscape/ScreenBridge/ScreenBridgePresentation.swift Notchscape/ScreenBridge/ScreenBridgePresentationReceiver.swift Notchscape/ScreenBridge/ScreenBridgeManager.swift tests/ScreenBridgeIntegrationTests.swift -o "$TMP/integration"
 "$TMP/integration"
 "$DOTNET" build companions/ScreenBridge/tests/ProtocolHarness -o "$TMP/harness" --artifacts-path "$TMP/artifacts"
 swiftc Notchscape/ScreenBridge/ScreenBridgeConnectionPolicy.swift Notchscape/ScreenBridge/ScreenBridgeWire.swift Notchscape/ScreenBridge/ScreenBridgeInput.swift tests/ScreenBridgeProtocolTests.swift -framework Cocoa -framework Network -framework CryptoKit -o "$TMP/protocol"

@@ -8,7 +8,7 @@ namespace ScreenBridge;
 public sealed class Cipher(byte[] key, uint outgoing, uint incoming) {
     ulong sent, received;
     public byte[] Seal(byte[] payload) {
-        var body = new byte[payload.Length+28];
+        if(payload.Length>65508)throw new IOException("Frame too large"); var body = new byte[payload.Length+28];
         BinaryPrimitives.WriteUInt32BigEndian(body, outgoing);
         BinaryPrimitives.WriteUInt64BigEndian(body.AsSpan(4), ++sent);
         using var aes = new AesGcm(key,16);
@@ -32,7 +32,7 @@ public sealed class Link : IDisposable {
     Cipher? cipher;
     readonly SemaphoreSlim gate = new(1);
     readonly CancellationTokenSource cancel = new();
-    DateTime lastReceived = DateTime.UtcNow;
+    long lastReceived = Environment.TickCount64; int pendingSends,disposed;
     public event Action<JsonElement>? Message;
     public event Action<string>? Closed;
     public event Action? Ready;
@@ -43,7 +43,7 @@ public sealed class Link : IDisposable {
     async Task<byte[]> Read(int length) {
         var data=new byte[length]; await stream.ReadExactlyAsync(data,cancel.Token); return data;
     }
-    public async Task Run(byte[] secret) {
+    public async Task Run(byte[] secret, byte[]? trusted = null) {
         try {
             using var handshakeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
             using var handshakeRegistration = handshakeTimeout.Token.Register(()=>Dispose());
@@ -51,14 +51,18 @@ public sealed class Link : IDisposable {
             await stream.WriteAsync(Join(Encoding.ASCII.GetBytes("SB01"),server),cancel.Token);
             var hello=await Read(64);
             var challenge=Join(server,hello[..32]);
-            if(!CryptographicOperations.FixedTimeEquals(hello[32..],Mac(secret,Join(challenge,Encoding.ASCII.GetBytes("client"))))) {
+            var proof = Join(challenge,Encoding.ASCII.GetBytes("client"));
+            if (trusted != null && CryptographicOperations.FixedTimeEquals(hello[32..], Mac(trusted, proof))) secret = trusted;
+            if(!CryptographicOperations.FixedTimeEquals(hello[32..],Mac(secret,proof))) {
                 AuthenticationFailed?.Invoke();
                 throw new IOException("Pairing failed");
             }
             await stream.WriteAsync(Mac(secret,Join(challenge,Encoding.ASCII.GetBytes("server"))),cancel.Token);
             cipher=new Cipher(Mac(secret,Join(challenge,Encoding.ASCII.GetBytes("session"))),2,1);
             handshakeTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
-            lastReceived=DateTime.UtcNow; Ready?.Invoke();
+            Interlocked.Exchange(ref lastReceived,Environment.TickCount64);
+            if (trusted != null) await Send(new { type = "trusted-key", key = Convert.ToBase64String(trusted) });
+            Ready?.Invoke();
             _=Heartbeat();
             while(!cancel.IsCancellationRequested) {
                 int length=BinaryPrimitives.ReadInt32BigEndian(await Read(4));
@@ -66,7 +70,7 @@ public sealed class Link : IDisposable {
                 var payload=cipher.Open(await Read(length));
                 using var doc=JsonDocument.Parse(payload);
                 var msg=doc.RootElement.Clone();
-                lastReceived=DateTime.UtcNow;
+                Interlocked.Exchange(ref lastReceived,Environment.TickCount64);
                 var type=msg.GetProperty("type").GetString();
                 if(type=="ping") await Send(new {type="pong"});
                 else if(type!="pong") Message?.Invoke(msg);
@@ -78,18 +82,18 @@ public sealed class Link : IDisposable {
         try {
             while(!cancel.IsCancellationRequested) {
                 await Task.Delay(1000,cancel.Token);
-                if((DateTime.UtcNow-lastReceived).TotalSeconds>6) { Dispose(); break; }
+                if(Environment.TickCount64-Interlocked.Read(ref lastReceived)>6000) { Dispose(); break; }
                 await Send(new {type="ping"});
             }
         } catch { Dispose(); }
     }
     public async Task Send(object msg) {
-        if(cipher==null || cancel.IsCancellationRequested) return;
+        if(cipher==null || cancel.IsCancellationRequested) return; if(Interlocked.Increment(ref pendingSends)>256){Interlocked.Decrement(ref pendingSends);Dispose();return;}
         try {
             await gate.WaitAsync(cancel.Token);
             try { await stream.WriteAsync(cipher.Seal(JsonSerializer.SerializeToUtf8Bytes(msg)),cancel.Token); }
             finally { gate.Release(); }
-        } catch { Dispose(); }
+        } catch { Dispose(); } finally {Interlocked.Decrement(ref pendingSends);}
     }
-    public void Dispose() { if(!cancel.IsCancellationRequested) cancel.Cancel(); client.Close(); }
+    public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return; cancel.Cancel(); client.Close(); }
 }

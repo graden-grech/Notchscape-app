@@ -28,7 +28,14 @@ final class WorkspaceToolsWindowController: NSWindowController, NSWindowDelegate
 }
 
 private enum WorkspaceToolPage: String, CaseIterable, Identifiable {
-    case calculator = "Calculator", snippets = "Snippets", quicklinks = "Quicklinks", timers = "Clocks", events = "Countdown", music = "Music Queue", features = "Feature Catalogue"
+    case calculator = "Calculator"
+    case snippets = "Snippets"
+    case quicklinks = "Quicklinks"
+    case timers = "Clocks"
+    case events = "Countdown"
+    case music = "Music Queue"
+    case privateFiles = "File Encryption"
+    case features = "Feature Catalogue"
     var id: Self { self }
 }
 struct WorkspaceToolsView: View {
@@ -44,7 +51,16 @@ struct WorkspaceToolsView: View {
                         Picker("Workspace tool", selection: $page) { ForEach(WorkspaceToolPage.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.menu).frame(maxWidth: 240)
                         Spacer(); Button { CommandPaletteController.shared.show() } label: { Label("Commands", systemImage: "command") }
                     }.padding()
-                    switch page { case .calculator: CalculatorWorkspaceView(); case .snippets: SnippetsWorkspaceView(); case .quicklinks: QuicklinksWorkspaceView(); case .timers: ClocksWorkspaceView(); case .events: PinnedEventWorkspaceView(); case .music: MusicQueueCapabilityView(); case .features: FeatureCatalogueView() }
+                    switch page {
+                    case .calculator: CalculatorWorkspaceView()
+                    case .snippets: SnippetsWorkspaceView()
+                    case .quicklinks: QuicklinksWorkspaceView()
+                    case .timers: ClocksWorkspaceView()
+                    case .events: PinnedEventWorkspaceView()
+                    case .music: MusicQueueCapabilityView()
+                    case .privateFiles: PrivateFilesView()
+                    case .features: FeatureCatalogueView()
+                    }
                     if let error = tools.error { Text(error).font(.caption).foregroundStyle(.orange).padding(8) }
                 }
             }

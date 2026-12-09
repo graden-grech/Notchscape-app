@@ -18,6 +18,30 @@ class NotchscapeViewModel: NSObject, ObservableObject {
 
     @Published var contentType: ContentType = .normal
     @Published private(set) var notchState: NotchState = .closed
+    @Published private(set) var menuBarRevealed = false
+    @Published var menuBarOverflowExpanded = false
+    var onMenuBarRevealChange: (() -> Void)?
+    var onPointerSurfaceChange: (() -> Void)?
+    var pointerSurfaceOffset: CGFloat = 0 {
+        didSet {
+            if pointerSurfaceOffset != oldValue { onPointerSurfaceChange?() }
+        }
+    }
+    var pointerSurfaceSize: CGSize = .zero {
+        didSet {
+            if pointerSurfaceSize != oldValue { onPointerSurfaceChange?() }
+        }
+    }
+    var menuBarRevealInset: CGFloat = 0
+    var menuBarTransitionUntil: TimeInterval = 0
+    var menuBarTransitionDestination: NSPoint?
+    var isMenuBarTransitioning: Bool { ProcessInfo.processInfo.systemUptime < menuBarTransitionUntil }
+
+    func setMenuBarRevealed(_ revealed: Bool) {
+        guard menuBarRevealed != revealed else { return }
+        menuBarRevealed = revealed
+        onMenuBarRevealChange?()
+    }
 
     @Published var dragDetectorTargeting: Bool = false
     @Published var generalDropTargeting: Bool = false
@@ -183,10 +207,12 @@ class NotchscapeViewModel: NSObject, ObservableObject {
         let screenFrame = getScreenFrame(screenUUID)
         if let frame = screenFrame {
             
-            let baseY = frame.maxY - notchSize.height
+            let top = frame.maxY - menuBarRevealInset
+            let baseY = top - notchSize.height
             let baseX = frame.midX - notchSize.width / 2
             
-            return position.y >= baseY && position.x >= baseX && position.x <= baseX + notchSize.width
+            return position.y >= baseY && position.y <= top
+                && position.x >= baseX && position.x <= baseX + notchSize.width
         }
         
         return false
@@ -210,11 +236,15 @@ class NotchscapeViewModel: NSObject, ObservableObject {
         if SharingStateManager.shared.preventNotchClose {
             return
         }
+        let wasOpen = notchState == .open
+        setMenuBarRevealed(false)
         self.notchSize = getClosedNotchSize(screenUUID: self.screenUUID)
         self.closedNotchSize = self.notchSize
         self.notchState = .closed
         self.isBatteryPopoverActive = false
-        self.coordinator.sneakPeek.show = false
+        if wasOpen && self.coordinator.sneakPeek.type != .music {
+            self.coordinator.sneakPeek.show = false
+        }
         self.edgeAutoOpenActive = false
 
         // Set the current view to shelf if it contains files and the user enables openShelfByDefault

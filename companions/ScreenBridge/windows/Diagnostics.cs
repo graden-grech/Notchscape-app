@@ -19,7 +19,7 @@ static class Diagnostics {
                 line += $"\t{exception.GetType().FullName}: {exception.Message.Replace('\r', ' ').Replace('\n', ' ')}";
                 if (!string.IsNullOrWhiteSpace(exception.StackTrace)) line += "\t" + exception.StackTrace.Replace('\r', ' ').Replace('\n', ' ');
             }
-            lock (Gate) File.AppendAllText(FilePath, line + Environment.NewLine);
+            lock (Gate) {if(File.Exists(FilePath) && new FileInfo(FilePath).Length>2_000_000)File.Move(FilePath,FilePath+".previous",true); File.AppendAllText(FilePath,line+Environment.NewLine);}
         } catch {
             // Diagnostics must never interfere with input recovery or app shutdown.
         }

@@ -4,7 +4,7 @@ import CoreImage
 import ImageIO
 import Foundation
 
-enum FaceCameraRejection: Sendable {
+enum FaceCameraRejection: Equatable, Sendable {
     case noFace, multipleFaces, faceTooSmall, unsupportedPose, missingLandmarks, poorLightingOrBlur
 }
 enum FaceCameraFailure: Error, Sendable {
@@ -30,13 +30,14 @@ struct FaceCameraObservation: Sendable {
     let quality: FaceCameraQuality
     let challengeID: UUID
     let headMovement: FaceHeadChallengeProgress
+    let enrollmentHoldProgress: Double?
     let embedding: FaceNormalizedEmbedding
 }
 enum FaceCameraEvent: Sendable {
     case started(UUID)
     case preview(FaceCameraPreview)
     case observation(FaceCameraObservation)
-    case rejected(sessionID: UUID, reason: FaceCameraRejection)
+    case rejected(sessionID: UUID, reason: FaceCameraRejection, retainedEnrollmentTurn: Bool)
     case failed(sessionID: UUID, reason: FaceCameraFailure)
     case stopped(UUID)
 }
@@ -99,7 +100,7 @@ final class FaceCameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDe
     /// in Core Image before Vision/alignment, including externally rotated input.
     @discardableResult
     func start(deviceID: String? = nil, orientation: CGImagePropertyOrientation = .up,
-               direction: FaceHeadTurnDirection? = nil) -> UUID {
+               direction: FaceHeadTurnDirection? = nil, guidedEnrollment: Bool = false) -> UUID {
         let id = UUID()
         queue.async { [self] in
             teardown()
@@ -107,11 +108,7 @@ final class FaceCameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDe
             guard model != nil else { fail(.modelUnavailable); return }
             guard Self.authorizationStatus == .authorized else { fail(.permissionRequired); return }
             self.orientation = orientation
-            let now = self.now()
-            guard let challenge = FaceHeadMovementChallenge(direction: direction ?? (Bool.random() ? .left : .right), issuedAt: now) else {
-                fail(.configurationFailed); return
-            }
-            self.challenge = challenge
+            let setupStartedAt = now()
             do {
                 let devices = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external],
                     mediaType: .video, position: .unspecified).devices
@@ -166,6 +163,15 @@ final class FaceCameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDe
                     object: device, queue: nil) { [weak self] _ in self?.stopAfterFailure(.captureInterrupted) })
                 capture.startRunning()
                 guard capture.isRunning else { fail(.configurationFailed); return }
+                // Glance allows 1.5 seconds for the camera and user to settle.
+                // Keep the preview live during that time and start the challenge clock afterward.
+                let issuedAt = guidedEnrollment ? now() + 1.5 : setupStartedAt
+                guard let challenge = FaceHeadMovementChallenge(
+                    direction: direction ?? (Bool.random() ? .left : .right),
+                    issuedAt: issuedAt, duration: guidedEnrollment ? 35 : 12,
+                    guidedEnrollment: guidedEnrollment
+                ) else { fail(.configurationFailed); return }
+                self.challenge = challenge
                 let timer = DispatchSource.makeTimerSource(queue: queue)
                 timer.schedule(deadline: .now() + configuration.maximumSessionDuration)
                 timer.setEventHandler { [weak self] in self?.fail(.sessionTimedOut) }
@@ -201,27 +207,40 @@ final class FaceCameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDe
                         queue.async { [weak self] in self?.previewDeliveryPending = false }
                     }
                 }
-                let request = VNDetectFaceLandmarksRequest(); request.constellation = .constellation76Points
-                try VNImageRequestHandler(ciImage: upright, orientation: .up).perform([request])
-                let faces = request.results ?? []
+                guard let issuedAt = challenge?.issuedAt, now >= issuedAt else { return }
+                let handler = VNImageRequestHandler(ciImage: upright, orientation: .up)
+                let detection = Self.faceRectangleRequest()
+                try handler.perform([detection])
+                let faces = detection.results ?? []
                 guard faces.count == 1 else { reject(faces.isEmpty ? .noFace : .multipleFaces, at: now); return }
                 let face = faces[0], size = upright.extent.size
                 guard configuration.acceptsFace(face.boundingBox, imageSize: size) else { reject(.faceTooSmall, at: now); return }
+                let tracksSameFace = previousBounds.map { Self.overlapsTrackedFace($0, face.boundingBox) }
                 guard let yaw = face.yaw?.doubleValue, let pitch = face.pitch?.doubleValue,
                       let roll = face.roll?.doubleValue, let pose = FaceCameraPose(yaw: yaw, pitch: pitch, roll: roll),
-                      pose.permitsAlignment else { reject(.unsupportedPose, at: now); return }
-                guard let aligned = alignedFace(face, in: upright) else { reject(.missingLandmarks, at: now); return }
+                      pose.permitsAlignment else {
+                    reject(.unsupportedPose, at: now, retainTrackedTurn: tracksSameFace == true); return
+                }
+                let landmarks = Self.faceLandmarksRequest(for: face)
+                try handler.perform([landmarks])
+                guard let landmarkFace = landmarks.results?.first,
+                      let aligned = alignedFace(landmarkFace, in: upright) else {
+                    reject(.missingLandmarks, at: now, retainTrackedTurn: tracksSameFace == true); return
+                }
                 let quality = Self.quality(of: aligned, facePixelSize: .init(width: face.boundingBox.width * size.width,
                     height: face.boundingBox.height * size.height), confidence: face.confidence)
-                guard quality.isUsable else { reject(.poorLightingOrBlur, at: now); return }
+                guard quality.isUsable else {
+                    reject(.poorLightingOrBlur, at: now, retainTrackedTurn: tracksSameFace == true); return
+                }
                 // A discontinuous face location restarts the weak movement check.
                 // Caller must additionally require the same matched identity
                 // throughout a challenge; geometric continuity is not identity.
-                if let previousBounds {
-                    let intersection = previousBounds.intersection(face.boundingBox)
-                    let area = max(0, intersection.width) * max(0, intersection.height)
-                    let union = previousBounds.width * previousBounds.height + face.boundingBox.width * face.boundingBox.height - area
-                    if !area.isFinite || area / max(union, 1e-12) < 0.35 { _ = challenge?.observe(pose: nil, at: now - 0.000001) }
+                if tracksSameFace == false {
+                    if challenge?.isGuidedEnrollment == true {
+                        reject(.unsupportedPose, at: now)
+                        return
+                    }
+                    _ = challenge?.observe(pose: nil, at: now - 0.000001)
                 }
                 previousBounds = face.boundingBox
                 let embedding: FaceNormalizedEmbedding
@@ -229,9 +248,26 @@ final class FaceCameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDe
                 guard embedding.schema == model.schema, var current = challenge else { fail(.modelFailed); return }
                 let progress = current.observe(pose: pose, at: now); challenge = current
                 emit(.observation(.init(sessionID: id, timestamp: now, normalizedBounds: face.boundingBox,
-                    pose: pose, quality: quality, challengeID: current.id, headMovement: progress, embedding: embedding)))
+                    pose: pose, quality: quality, challengeID: current.id, headMovement: progress,
+                    enrollmentHoldProgress: current.enrollmentHoldProgress, embedding: embedding)))
             } catch { rejectProcessingFailure(at: now) }
         }
+    }
+
+    static func faceRectangleRequest() -> VNDetectFaceRectanglesRequest {
+        let request = VNDetectFaceRectanglesRequest()
+        // The implicit detector in VNDetectFaceLandmarksRequest can return yaw
+        // and roll without pitch, even with the 76-point constellation.
+        request.revision = VNDetectFaceRectanglesRequestRevision3
+        return request
+    }
+
+    static func faceLandmarksRequest(for face: VNFaceObservation) -> VNDetectFaceLandmarksRequest {
+        let request = VNDetectFaceLandmarksRequest()
+        request.revision = VNDetectFaceLandmarksRequestRevision3
+        request.constellation = .constellation76Points
+        request.inputFaceObservations = [face]
+        return request
     }
 
     static func uprightImage(from pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> CIImage {
@@ -305,9 +341,20 @@ final class FaceCameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDe
             lumaStandardDeviation: deviation, edgeEnergy: edges / (96*95))
     }
 
-    private func reject(_ reason: FaceCameraRejection, at time: TimeInterval) {
-        previousBounds = nil; _ = challenge?.observe(pose: nil, at: time)
-        if let sessionID { emit(.rejected(sessionID: sessionID, reason: reason)) }
+    static func overlapsTrackedFace(_ previous: CGRect, _ current: CGRect) -> Bool {
+        let intersection = previous.intersection(current)
+        let area = max(0, intersection.width) * max(0, intersection.height)
+        let union = previous.width * previous.height + current.width * current.height - area
+        return area.isFinite && area / max(union, 1e-12) >= 0.35
+    }
+
+    private func reject(_ reason: FaceCameraRejection, at time: TimeInterval, retainTrackedTurn: Bool = false) {
+        let retainedTurn = retainTrackedTurn && challenge?.interruptEnrollmentTurn(at: time) == true
+        if !retainedTurn {
+            previousBounds = nil
+            _ = challenge?.observe(pose: nil, at: time)
+        }
+        if let sessionID { emit(.rejected(sessionID: sessionID, reason: reason, retainedEnrollmentTurn: retainedTurn)) }
     }
     private func rejectProcessingFailure(at time: TimeInterval) {
         previousBounds = nil; _ = challenge?.observe(pose: nil, at: time)

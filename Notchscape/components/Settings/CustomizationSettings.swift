@@ -162,7 +162,7 @@ struct HomeTileAppearanceSettings: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var transparencyUnavailable: Bool {
-        style == .original || performance.reduceTransparency || contrast == .increased
+        performance.reduceTransparency || contrast == .increased
     }
 
     private var displayedTransparency: Double { HomeTileSurfacePolicy.boundedTransparency(transparency) }
@@ -177,7 +177,7 @@ struct HomeTileAppearanceSettings: View {
         .pickerStyle(.segmented)
 
         HStack(spacing: 12) {
-            Slider(value: transparencySelection, in: 0...1) { Text("Tile transparency") }
+            Slider(value: transparencySelection, in: 0...1) { Text("Glass transparency") }
                 .accessibilityValue("\(Int(displayedTransparency * 100)) percent")
             Text(displayedTransparency.formatted(.percent.precision(.fractionLength(0))))
                 .monospacedDigit().foregroundStyle(.secondary)
@@ -185,11 +185,11 @@ struct HomeTileAppearanceSettings: View {
         }
         .disabled(transparencyUnavailable)
 
-        Text(style == .original
-             ? "Original removes the new Music, Calendar and Quick Actions backgrounds. Your layout and calendar fixes stay in place."
-             : performance.reduceTransparency || contrast == .increased
-                ? "Your Mac’s accessibility settings keep tile backgrounds opaque. Your transparency choice is saved."
-                : "Adjust the Music, Calendar and Quick Actions backgrounds without fading text or buttons. Weather keeps its sky.")
+        Text(transparencyUnavailable
+             ? "Your Mac’s accessibility settings keep glass surfaces opaque. Your transparency choice is saved."
+             : style == .original
+                ? "Adjust the tab switcher’s glass. Original tiles keep their own backgrounds."
+                : "Adjust the tab switcher’s glass and tile backgrounds for Music, Calendar and Quick Actions. Text stays visible, and Weather keeps its sky.")
             .font(.caption).foregroundStyle(.secondary)
     }
 }
@@ -264,23 +264,74 @@ struct SeasonalThemeSettings: View {
     @Default(.seasonalHalloween) private var halloween
     @Default(.seasonalChristmas) private var christmas
     @Default(.seasonalEaster) private var easter
+    @Default(.seasonalSpring) private var spring
+    @Default(.seasonalSummer) private var summer
     @Default(.appTheme) private var theme
 
+    private let seasonalLooks: [AppTheme] = [.system, .autumn, .winter, .springBloom, .summerCoast, .halloween, .christmas, .easter]
+
     var body: some View {
-        Toggle("Automatically follow the seasons", isOn: $automatic)
-        if automatic {
-            Picker("Season schedule", selection: $hemisphere) {
-                ForEach(SeasonHemisphere.allCases) { Text($0.title).tag($0) }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Seasonal looks")
+                .font(.headline)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
+                ForEach(seasonalLooks, id: \.self) { look in
+                    Button {
+                        automatic = false
+                        theme = look
+                    } label: {
+                        VStack(spacing: 8) {
+                            Image(systemName: look.symbol)
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(Color(nsColor: look.accentColor ?? .controlAccentColor))
+                            Text(look.title)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .foregroundStyle(.primary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .padding(.vertical, 7)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(theme == look ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor))
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(theme == look ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: 1)
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(look.title) theme")
+                    .accessibilityValue(theme == look ? "Selected" : "Not selected")
+                }
             }
-            Toggle("Include Halloween · October 15–31", isOn: $halloween)
-            Toggle("Include Christmas · December 1–26", isOn: $christmas)
-            Toggle("Include Easter · Palm Sunday through Easter Monday", isOn: $easter)
-            LabeledContent("Current theme", value: theme.title)
+
+            Text("Choose a look to apply it now. This turns off automatic switching.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Toggle("Automatically follow the seasons", isOn: $automatic)
+            if automatic {
+                Picker("Season schedule", selection: $hemisphere) {
+                    ForEach(SeasonHemisphere.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Use Spring Bloom · March–May / September–November", isOn: $spring)
+                Toggle("Use Summer Coast · June–August / December–February", isOn: $summer)
+                Toggle("Include Halloween · October 15–31", isOn: $halloween)
+                Toggle("Include Christmas · December 1–26", isOn: $christmas)
+                Toggle("Include Easter · Palm Sunday through Easter Monday", isOn: $easter)
+                LabeledContent("Current theme", value: theme.title)
+            }
+
+            Text(hemisphere == .northern
+                 ? "Fall: September–November. Winter: December–February. Spring and summer can use their own themes or keep System appearance. Holiday themes are optional."
+                 : "Fall: March–May. Winter: June–August. Spring and summer can use their own themes or keep System appearance. Holiday themes are optional.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        Text(hemisphere == .northern
-             ? "Fall: September–November. Winter: December–February. System: March–August. Holiday themes are optional. Selecting a theme yourself turns off automatic switching."
-             : "Fall: March–May. Winter: June–August. System: September–February. Optional holiday themes still follow their calendar dates. Selecting a theme yourself turns off automatic switching.")
-            .font(.caption).foregroundStyle(.secondary)
     }
 }
 

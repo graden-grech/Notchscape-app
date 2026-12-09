@@ -170,6 +170,7 @@ struct DockWorkspacePanelView: View {
     @Default(.customAccentColorData) private var customAccentColorData
     @State private var draggedPin: UUID?
     @State private var draggedWidget: DockWorkspaceWidget?
+    @State private var quickLaunchPresented = false
     private var contentWidth: CGFloat { max(0, panelWidth - 36) }
     private var widgetColumns: Int {
         DockWorkspacePolicy.columnCount(contentWidth: contentWidth, minimumItemWidth: 220, maximumColumns: 2)
@@ -194,6 +195,10 @@ struct DockWorkspacePanelView: View {
                 Spacer(minLength: 0)
                 NotchGlassControlGroup {
                     HStack(spacing: 8) {
+                        Button { quickLaunchPresented.toggle() } label: {
+                            Image(systemName: "circle.grid.3x3.fill").font(.system(size: 13, weight: .medium)).frame(width: 16, height: 16)
+                        }.notchGlassButton(circular: true).frame(width: 30, height: 30)
+                            .help("Quick Launch Wheel").accessibilityLabel("Quick Launch Wheel")
                         Button { manager.hide(); SettingsWindowController.shared.showWindow(section: "Dock") } label: {
                             Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .medium)).frame(width: 16, height: 16)
                         }.notchGlassButton(circular: true).frame(width: 30, height: 30)
@@ -247,6 +252,12 @@ struct DockWorkspacePanelView: View {
             } else { shape.fill(.regularMaterial) }
         }
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .popover(isPresented: $quickLaunchPresented, arrowEdge: .top) {
+            DockQuickLaunchWheel(manager: manager, onLaunch: { quickLaunchPresented = false })
+                .frame(width: 352, height: 376)
+                .padding(12)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        }
         .tint(accent)
         .accentColor(accent)
         .transaction { if performance.suppressAnimations { $0.animation = nil; $0.disablesAnimations = true } }
@@ -437,6 +448,90 @@ private struct DockMusicCard: View {
                 Text(music.isPlayerIdle ? "Start music in your favorite app." : music.artistName).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
         }
+    }
+}
+
+private struct DockQuickLaunchWheel: View {
+    @ObservedObject var manager: DockWorkspaceManager
+    let onLaunch: () -> Void
+    @State private var page = 0
+    private let pageSize = 8
+
+    private var pageCount: Int { max(1, (manager.layout.pins.count + pageSize - 1) / pageSize) }
+    private var pagePins: [DockWorkspacePin] {
+        Array(manager.layout.pins.dropFirst(page * pageSize).prefix(pageSize))
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Label("Quick Launch", systemImage: "circle.grid.3x3.fill").font(.headline)
+                Spacer()
+                Button { onLaunch() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .accessibilityLabel("Close Quick Launch Wheel")
+            }
+            .padding(.horizontal, 6)
+
+            if manager.layout.pins.isEmpty {
+                ContentUnavailableView("No Pinned Items", systemImage: "circle.grid.3x3",
+                                       description: Text("Add apps or folders in Dock Settings, then they’ll appear here."))
+            } else {
+                GeometryReader { geometry in
+                    let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                    let radius = min(geometry.size.width, geometry.size.height) * 0.34
+                    ZStack {
+                        Circle().fill(.thinMaterial).frame(width: radius * 1.18, height: radius * 1.18)
+                            .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 1))
+                            .position(center)
+                        Image(systemName: "arrow.up.forward.app").font(.system(size: 27, weight: .light))
+                            .foregroundStyle(.secondary).position(center)
+                        ForEach(pagePins.indices, id: \.self) { index in
+                            let pin = pagePins[index]
+                            let angle = -Double.pi / 2 + (2 * Double.pi * Double(index) / Double(pagePins.count))
+                            Button {
+                                manager.open(pin)
+                                onLaunch()
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Group {
+                                        if let icon = manager.icon(for: pin) {
+                                            Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
+                                        } else {
+                                            Image(systemName: pin.kind == .application ? "app.dashed" : "folder")
+                                                .resizable().scaledToFit().foregroundStyle(.secondary).padding(9)
+                                        }
+                                    }
+                                    .frame(width: 36, height: 36)
+                                    Text(pin.title).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                                        .frame(maxWidth: 70).foregroundStyle(.primary)
+                                }
+                                .frame(width: 76, height: 64)
+                                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Open \(pin.title)")
+                            .accessibilityLabel("Open \(pin.title)")
+                            .position(x: center.x + CGFloat(cos(angle)) * radius,
+                                      y: center.y + CGFloat(sin(angle)) * radius)
+                        }
+                    }
+                }
+                .padding(.horizontal, 4)
+
+                HStack(spacing: 14) {
+                    Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.left") }
+                        .disabled(page == 0).accessibilityLabel("Previous quick launch page")
+                    Text("\(page + 1) of \(pageCount)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Button { page = min(pageCount - 1, page + 1) } label: { Image(systemName: "chevron.right") }
+                        .disabled(page >= pageCount - 1).accessibilityLabel("Next quick launch page")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.snappy(duration: 0.22), value: page)
     }
 }
 

@@ -9,6 +9,43 @@ import CoreGraphics
         }
 
         let fresh = InitialPresentationDefaults.missingValues(in: [:])
+        check(ExternalMenuBarRevealPolicy.canReveal(enabled: true, external: true, hasPhysicalNotch: false),
+              "a notchless external display offers menu bar reveal")
+        check(!ExternalMenuBarRevealPolicy.canReveal(enabled: false, external: true, hasPhysicalNotch: false),
+              "the reveal setting can be turned off")
+        check(!ExternalMenuBarRevealPolicy.canReveal(enabled: true, external: false, hasPhysicalNotch: false),
+              "built-in screens keep their existing behavior")
+        check(!ExternalMenuBarRevealPolicy.canReveal(enabled: true, external: true, hasPhysicalNotch: true),
+              "a reported physical notch keeps its geometry")
+        let menuBar = CGRect(x: -1440, y: 868, width: 1440, height: 32)
+        let panel = CGRect(x: -1220, y: 670, width: 1000, height: 230)
+        let closedSurface = CGSize(width: 180, height: 32)
+        check(NotchWindowLevelPolicy.acceptsPointer(CGPoint(x: -720, y: 884), windowFrame: panel, surface: closedSurface),
+              "the closed notch can receive a click")
+        check(!NotchWindowLevelPolicy.acceptsPointer(CGPoint(x: -720, y: 846), windowFrame: panel, surface: closedSurface),
+              "a browser tab below the closed notch receives the click")
+        check(!NotchWindowLevelPolicy.acceptsPointer(CGPoint(x: -980, y: 846), windowFrame: panel, surface: closedSurface),
+              "transparent space beside the closed notch passes clicks through")
+        check(NotchWindowLevelPolicy.acceptsPointer(CGPoint(x: -980, y: 846), windowFrame: panel,
+                    surface: CGSize(width: 680, height: 170)), "open notch controls still receive clicks")
+        let musicSurface = CGSize(width: 268, height: 32)
+        check(!NotchWindowLevelPolicy.acceptsPointer(CGPoint(x: -600, y: 885), windowFrame: panel,
+                    surface: musicSurface, downwardOffset: 36), "a detached music preview leaves menu bar items clickable")
+        check(NotchWindowLevelPolicy.acceptsPointer(CGPoint(x: -600, y: 852), windowFrame: panel,
+                    surface: musicSurface, downwardOffset: 36), "the music preview remains interactive below the menu bar")
+        check(NotchWindowLevelPolicy.passesThroughMenuBar(pointer: CGPoint(x: -350, y: 884), menuBar: menuBar, notchWidth: 180),
+              "menu-bar utilities beside the notch receive clicks")
+        check(!NotchWindowLevelPolicy.passesThroughMenuBar(pointer: CGPoint(x: -720, y: 884), menuBar: menuBar, notchWidth: 180),
+              "the notch is ready for the first hover at the center")
+        check(!NotchWindowLevelPolicy.passesThroughMenuBar(pointer: CGPoint(x: -350, y: 848), menuBar: menuBar, notchWidth: 180),
+              "controls below the menu bar keep the interactive level")
+        check(!NotchWindowLevelPolicy.passesThroughMenuBar(pointer: CGPoint(x: -350, y: 884), menuBar: menuBar,
+                    notchWidth: 180, notchIsOpen: true),
+              "the expanded notch does not lose hover when the pointer leaves the closed notch width")
+        check(ExternalMenuBarRevealPolicy.topInset(top: -100, visibleTop: -132, systemThickness: 24) == 36,
+              "measure the menu bar on displays with negative coordinates")
+        check(ExternalMenuBarRevealPolicy.topInset(top: 900, visibleTop: 900, systemThickness: 24) == 28,
+              "leave space for a menu bar that macOS automatically hides")
         check(fresh == ["weatherEnabled": false, "showOnAllDisplays": true], "fresh-install defaults")
         check(InitialPresentationDefaults.missingValues(in: ["firstLaunch": true]) == fresh,
               "unfinished onboarding uses the new defaults")
@@ -89,6 +126,15 @@ import CoreGraphics
         let oldHUDGapRight = (cutout.width - 20) / 2 + 8
         check(oldHUDGapRight < cutout.width / 2,
               "regression fixture exposes the old slider start behind the physical notch")
+        check(NotchGestureLayoutPolicy.progress(translation: 50, threshold: 100, closing: false) == 10,
+              "Opening tracks a partial swipe")
+        check(NotchGestureLayoutPolicy.progress(translation: 500, threshold: 100, closing: true) == -20,
+              "Closing motion is bounded at the threshold")
+        check(NotchGestureLayoutPolicy.progress(translation: -20, threshold: 100, closing: true) == 0,
+              "Reverse motion does not stretch the notch")
+        check(NotchGestureLayoutPolicy.progress(translation: .nan, threshold: 0, closing: false) == 0,
+              "Invalid motion samples cannot reach the notch geometry")
+
         for requestedScale in [0.6, 0.8, 1, 1.2] {
             let actual = NotchGestureLayoutPolicy.horizontalScale(requested: requestedScale, hasPhysicalNotch: true)
             let paintedSliderStart = hud.cutoutWidth / 2 * actual

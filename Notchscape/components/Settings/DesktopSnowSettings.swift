@@ -16,6 +16,7 @@ struct DesktopSnowSettings: View {
     private var season: DesktopSnowSeason { DesktopSnowSeason(rawValue: seasonID) ?? .winterDawn }
 
     @Default(.desktopSnowEnabled) private var enabled
+    @Default(.desktopSnowDesktopSnowman) private var desktopSnowman
     @Default(.desktopSnowIntensity) private var intensity
     @Default(.desktopSnowSpeed) private var speed
     @Default(.desktopSnowWind) private var wind
@@ -23,6 +24,7 @@ struct DesktopSnowSettings: View {
     @Default(.desktopSnowWindowEdges) private var windowEdges
     @Default(.desktopSnowAllDisplays) private var allDisplays
     @Default(.desktopSnowHomeWidgets) private var homeWidgets
+    @Default(.desktopSnowHomeSnowman) private var homeSnowman
     @Default(.desktopSnowMoundHeight) private var moundHeight
     @Default(.desktopSnowMoundWidth) private var moundWidth
     @Default(.desktopSnowMoundSpacing) private var moundSpacing
@@ -35,6 +37,9 @@ struct DesktopSnowSettings: View {
             Picker("Season", selection: Binding(get: { seasonID }, set: selectSeason)) {
                 ForEach(DesktopSnowSeason.allCases) { choice in Text(choice.title).tag(choice.rawValue) }
             }
+            if let description = season.snowDescription {
+                Text(description).font(.caption).foregroundStyle(.secondary)
+            }
             HStack {
                 Button("Preview…") { showsPreview = true }.notchGlassButton()
                 Spacer()
@@ -42,17 +47,27 @@ struct DesktopSnowSettings: View {
             }
             wallpaperControls
 
+            if season.isSnow {
+                DisclosureGroup("Snow decorations") {
+                    Toggle("Snowman on Desktop", isOn: $desktopSnowman)
+                    Toggle("Snow on Home widgets", isOn: $homeWidgets)
+                    Toggle("Snowman on Home", isOn: $homeSnowman)
+                        .disabled(!homeWidgets)
+                }
+            }
+
             if enabled {
                 Text(snow.statusText).font(.caption).foregroundStyle(.secondary)
-                LabeledContent(season.isSnow ? "Snowfall" : "Amount") {
+                LabeledContent(intensityTitle) {
                     Slider(value: $intensity, in: 0.15...1)
-                        .frame(width: 170).accessibilityLabel("Snowfall amount")
+                        .frame(width: 170)
+                        .accessibilityLabel(intensityTitle)
+                        .accessibilityValue("\(Int((intensity * 100).rounded())) percent")
                     Text(intensity < 0.4 ? "Light" : intensity < 0.75 ? "Steady" : "Heavy")
                         .font(.callout).foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
                 }
                 if season.canSettle {
                     Toggle(season.isSnow ? "Let snow settle" : "Let piles form", isOn: $accumulation)
-                    if season.isSnow { Toggle("Snow on Home widgets", isOn: $homeWidgets) }
                     Toggle("Settle on windows, the Dock and desktop widgets", isOn: $windowEdges)
                         .disabled(!accumulation)
                     Toggle("Sweep piles with the pointer", isOn: $pointerSweep).disabled(!accumulation)
@@ -70,19 +85,25 @@ struct DesktopSnowSettings: View {
                         .font(.caption).foregroundStyle(.secondary)
                     LabeledContent("Automatic pile height") {
                         Slider(value: $moundHeight, in: 0.4...2)
-                            .frame(width: 180).accessibilityLabel("Automatic pile height")
+                            .frame(width: 180)
+                            .accessibilityLabel("Automatic pile height")
+                            .accessibilityValue("\(moundHeight.formatted(.number.precision(.fractionLength(1)))) times")
                         Text(moundHeight < 0.75 ? "Low" : moundHeight > 1.5 ? "Tall" : "Natural")
                             .font(.callout).foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
                     }
                     LabeledContent("Automatic pile width") {
                         Slider(value: $moundWidth, in: 0.5...2)
-                            .frame(width: 180).accessibilityLabel("Automatic pile width")
+                            .frame(width: 180)
+                            .accessibilityLabel("Automatic pile width")
+                            .accessibilityValue("\(moundWidth.formatted(.number.precision(.fractionLength(1)))) times")
                         Text(moundWidth < 0.8 ? "Narrow" : moundWidth > 1.5 ? "Wide" : "Natural")
                             .font(.callout).foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
                     }
                     LabeledContent("Automatic pile spacing") {
                         Slider(value: $moundSpacing, in: 0.5...2)
-                            .frame(width: 180).accessibilityLabel("Automatic pile spacing")
+                            .frame(width: 180)
+                            .accessibilityLabel("Automatic pile spacing")
+                            .accessibilityValue("\(moundSpacing.formatted(.number.precision(.fractionLength(1)))) times")
                         Text(moundSpacing < 0.8 ? "Closer" : moundSpacing > 1.5 ? "Farther" : "Natural")
                             .font(.callout).foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
                     }
@@ -106,11 +127,21 @@ struct DesktopSnowSettings: View {
                 DisclosureGroup("Weather options") {
                     LabeledContent("Fall speed") {
                         Slider(value: $speed, in: 0.5...1.8)
-                            .frame(width: 180).accessibilityLabel("Snowfall speed")
+                            .frame(width: 180)
+                            .accessibilityLabel("Particle speed")
+                            .accessibilityValue("\(speed.formatted(.number.precision(.fractionLength(1)))) times")
+                        Text("\(speed.formatted(.number.precision(.fractionLength(1))))×")
+                            .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                            .frame(width: 54, alignment: .trailing)
                     }
                     LabeledContent("Breeze") {
                         Slider(value: $wind, in: -1...1)
-                            .frame(width: 180).accessibilityLabel("Snowfall breeze")
+                            .frame(width: 180)
+                            .accessibilityLabel("Wind")
+                            .accessibilityValue(wind.formatted(.number.precision(.fractionLength(1))))
+                        Text(wind.formatted(.number.precision(.fractionLength(1))))
+                            .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                            .frame(width: 54, alignment: .trailing)
                     }
                     Toggle("Show on all enabled displays", isOn: $allDisplays)
                 }
@@ -130,7 +161,7 @@ struct DesktopSnowSettings: View {
         }
         .sheet(isPresented: $showsSceneEditor) { DesktopSnowSceneryEditor(theme: seasonID) }
         .sheet(isPresented: $showsPreview) {
-            DesktopSnowSeasonPreview(season: season, amount: intensity, speed: speed, wind: wind)
+            DesktopSnowSeasonPreview(season: season, amount: intensity, speed: speed, wind: wind, showsSnowman: desktopSnowman)
         }
         .sheet(isPresented: $showsPileEditor) {
             let current = season
@@ -164,6 +195,12 @@ struct DesktopSnowSettings: View {
                 if let status = wallpapers.status { Text(status).font(.caption).foregroundStyle(.secondary) }
             }
         }
+    }
+
+    private var intensityTitle: String {
+        if season.isSnow { return "Snowfall" }
+        if season.isRain { return "Rainfall" }
+        return "Particles"
     }
 
     private func selectedWallpaper(for season: DesktopSnowSeason) -> Wallpaper? {
@@ -378,6 +415,7 @@ private struct DesktopSnowSeasonPreview: View {
     let amount: Double
     let speed: Double
     let wind: Double
+    let showsSnowman: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date()
@@ -399,12 +437,19 @@ private struct DesktopSnowSeasonPreview: View {
                         let y = positiveRemainder(phase * 47 + elapsed * fall, size.height)
                         let x = positiveRemainder(phase * 87 + elapsed * wind * 40 + sin(y / 45 + phase) * 8, size.width)
                         let diameter = 2 + phase.truncatingRemainder(dividingBy: 4)
-                        let rect = CGRect(x: x, y: y, width: season.canSettle ? diameter : 1.5, height: season.canSettle ? diameter : diameter * 3)
+                        let rect = CGRect(origin: CGPoint(x: x, y: y), size: season.particleSize(diameter: diameter, variant: index))
                         context.fill(Path(season.particlePath(in: rect, variant: index)), with: .color(Color(nsColor: season.tint(variant: index)).opacity(0.88)))
                     }
                 }
             }
             .background(LinearGradient(colors: season.previewColors, startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 14))
+            .overlay(alignment: .bottomTrailing) {
+                if season.isSnow && showsSnowman {
+                    SeasonalSnowmanDecoration(color: Color(nsColor: season.snowmanScarf))
+                        .frame(width: 44, height: 55)
+                        .padding(12)
+                }
+            }
             .clipShape(.rect(cornerRadius: 14))
             .accessibilityLabel("Preview of \(season.title)")
             Text("Preview the weather here before turning it on for your desktop.").foregroundStyle(.secondary)

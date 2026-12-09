@@ -21,11 +21,12 @@ struct AppearanceOverview: View {
                 SettingsSubpageLink(destinationID: "Themes", subtitle: "\(theme.pickerTitle) · \(customAccent ? "Custom accent" : "Automatic accent")")
                 SettingsSubpageLink(destinationID: "HomeLayout", subtitle: "Choose and arrange your tiles and quick actions")
                 SettingsSubpageLink(destinationID: "AppIcon", subtitle: iconFollowsTheme ? "Matches your theme" : "Choose an independent icon")
-                SettingsSubpageLink(destinationID: "Effects", subtitle: "Desktop snow, scene details, and mirror shapes")
+                SettingsSubpageLink(destinationID: "Effects", subtitle: "Scene details and mirror shapes")
             }
 
             Section("Weather") {
                 SettingsSubpageLink(destinationID: "Weather", subtitle: "Location, forecast, and where the tile appears")
+                SettingsSubpageLink(destinationID: "DesktopWeather", subtitle: "Snow, rain, petals, and leaves on your desktop")
             }
         }
         .navigationTitle("Appearance")

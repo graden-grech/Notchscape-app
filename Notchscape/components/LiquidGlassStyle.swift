@@ -167,11 +167,12 @@ private struct NotchGlassButtonModifier: ViewModifier {
     let prominent: Bool
     let circular: Bool
     let diameter: CGFloat
+    let brighter: Bool
 
     @ViewBuilder private func styled(_ content: Content) -> some View {
         if #available(macOS 26.0, *), glassRenderingPolicy(performance: performance, increasedContrast: contrast == .increased).usesNativeGlass {
             if prominent { content.buttonStyle(.glassProminent).tint(Color.accentColor) }
-            else { content.buttonStyle(.glass).tint(Color.gray.opacity(0.25)).foregroundStyle(.primary) }
+            else { content.buttonStyle(.glass).foregroundStyle(.primary) }
         } else {
             if prominent { content.buttonStyle(.borderedProminent).tint(Color.accentColor) }
             else { content.buttonStyle(.bordered).tint(Color.gray).foregroundStyle(.primary) }
@@ -179,13 +180,56 @@ private struct NotchGlassButtonModifier: ViewModifier {
     }
 
     @ViewBuilder func body(content: Content) -> some View {
-        if circular {
+        if brighter && !prominent {
+            content.buttonStyle(NotchLegibleGlassButtonStyle(circular: circular, diameter: diameter,
+                rendering: glassRenderingPolicy(performance: performance, increasedContrast: contrast == .increased)))
+        } else if circular {
             if #available(macOS 26.0, *) {
                 styled(content).buttonBorderShape(.circle).frame(width: diameter, height: diameter)
             } else {
                 styled(content).buttonBorderShape(.capsule).frame(width: diameter, height: diameter)
             }
         } else { styled(content) }
+    }
+}
+
+/// The same label bounds provide the visible glass and the hit target.
+private struct NotchLegibleGlassButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    let circular: Bool
+    let diameter: CGFloat
+    let rendering: GlassPresentationPolicy
+
+    func makeBody(configuration: Configuration) -> some View {
+        let label = configuration.label
+            .foregroundStyle(.white)
+            .fontWeight(.semibold)
+            .padding(.horizontal, circular ? 0 : 12)
+            .frame(width: circular ? diameter : nil, height: circular ? diameter : 28)
+            .contentShape(Capsule())
+
+        return surface(label, pressed: configuration.isPressed)
+            .scaleEffect(enabled && rendering.allowsDecorativeMotion && configuration.isPressed ? 0.96 : 1)
+            .offset(y: enabled && rendering.allowsDecorativeMotion && configuration.isPressed ? 0.5 : 0)
+            .animation(rendering.allowsDecorativeMotion
+                ? .spring(response: 0.24, dampingFraction: 0.62)
+                : nil, value: configuration.isPressed)
+            .opacity(enabled ? 1 : 0.5)
+    }
+
+    @ViewBuilder private func surface<Label: View>(_ label: Label, pressed: Bool) -> some View {
+        if #available(macOS 26.0, *), rendering.usesNativeGlass {
+            label.glassEffect(.regular.tint(.white.opacity(pressed ? 0.32 : 0.16))
+                .interactive(enabled && rendering.allowsDecorativeMotion), in: Capsule())
+        } else {
+            label.background {
+                Capsule().fill(Color(white: pressed ? 0.31 : 0.22))
+            }
+            .overlay {
+                Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.72 : 0.28), lineWidth: 0.75)
+            }
+        }
     }
 }
 
@@ -233,8 +277,8 @@ extension View {
         modifier(HomeTileSurfaceModifier())
     }
 
-    func notchGlassButton(prominent: Bool = false, circular: Bool = false, diameter: CGFloat = 30) -> some View {
-        modifier(NotchGlassButtonModifier(prominent: prominent, circular: circular, diameter: CGFloat(GlassPresentationPolicy.controlDiameter(Double(diameter)))))
+    func notchGlassButton(prominent: Bool = false, circular: Bool = false, diameter: CGFloat = 30, brighter: Bool = false) -> some View {
+        modifier(NotchGlassButtonModifier(prominent: prominent, circular: circular, diameter: CGFloat(GlassPresentationPolicy.controlDiameter(Double(diameter))), brighter: brighter))
     }
 
     func standardMaterialPanel(tint: Color = .white, cornerRadius: CGFloat = 18) -> some View {

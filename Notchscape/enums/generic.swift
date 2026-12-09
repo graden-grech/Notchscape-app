@@ -33,6 +33,8 @@ public enum NotchViews {
     case live
     case system
     case tools
+    case computerConnect
+    case homeAssistant
     case wallpapers
 }
 

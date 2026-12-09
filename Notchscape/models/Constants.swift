@@ -83,6 +83,8 @@ enum OptionKeyAction: String, CaseIterable, Identifiable, Defaults.Serializable 
 extension Defaults.Keys {
     // Optional local tools. Private content is never stored in Defaults/sync.
     static let showToolsTab = Key<Bool>("showToolsTab", default: false)
+    static let showComputerConnectTab = Key<Bool>("showComputerConnectTab", default: true)
+    static let showHomeAssistantTab = Key<Bool>("showHomeAssistantTab", default: false)
     static let showWallpapersTab = Key<Bool>("showWallpapersTab", default: false)
     static let clipboardHistoryEnabled = Key<Bool>("clipboardHistoryEnabled", default: false)
     static let clipboardRetentionDays = Key<Int>("clipboardRetentionDays", default: 7)
@@ -90,6 +92,8 @@ extension Defaults.Keys {
     static let quickNotesEnabled = Key<Bool>("quickNotesEnabled", default: false)
     static let appleNotesSyncEnabled = Key<Bool>("appleNotesSyncEnabled", default: false)
     static let seasonalEaster = Key<Bool>("seasonalEaster", default: false)
+    static let seasonalSpring = Key<Bool>("seasonalSpring", default: false)
+    static let seasonalSummer = Key<Bool>("seasonalSummer", default: false)
     static let deviceControlsEnabled = Key<Bool>("deviceControlsEnabled", default: false)
     static let deviceConnectionAlerts = Key<Bool>("deviceConnectionAlerts", default: false)
     static let deviceLowBatteryAlerts = Key<Bool>("deviceLowBatteryAlerts", default: false)
@@ -102,6 +106,7 @@ extension Defaults.Keys {
     static let showDockIcon = Key<Bool>("showDockIcon", default: true)
     static let showOnAllDisplays = Key<Bool>("showOnAllDisplays", default: true)
     static let showOnExternalDisplays = Key<Bool>("showOnExternalDisplays", default: true)
+    static let externalMenuBarRevealEnabled = Key<Bool>("externalMenuBarRevealEnabled", default: true)
     static let automaticallySwitchDisplay = Key<Bool>("automaticallySwitchDisplay", default: true)
     static let releaseName = Key<String>("releaseName", default: "Flying Rabbit 🐇🪽")
     

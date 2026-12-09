@@ -23,6 +23,7 @@ struct TabModel: Identifiable {
 
 @MainActor
 struct TabSelectionView: View {
+    var availableWidth: CGFloat = 228
     @ObservedObject private var performance = AppPerformanceManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -30,18 +31,30 @@ struct TabSelectionView: View {
     @ObservedObject var coordinator = NotchscapeCoordinator.shared
     @Default(.systemDashboardEnabled) private var systemDashboardEnabled
     @Default(.showToolsTab) private var showToolsTab
+    @Default(.showComputerConnectTab) private var showComputerConnectTab
+    @Default(.showHomeAssistantTab) private var showHomeAssistantTab
     @Default(.showWallpapersTab) private var showWallpapersTab
     @Default(.appTheme) private var appTheme
     @Default(.useCustomAccentColor) private var useCustomAccentColor
     @Default(.customAccentColorData) private var customAccentColorData
+    @Default(.homeTileTransparency) private var transparency
     @Namespace private var selectionAnimation
-    @State private var dragX: CGFloat?
-    private let trackWidth: CGFloat = 140
-    private var cellWidth: CGFloat { (trackWidth - 6) / CGFloat(tabs.count) }
+    @GestureState private var dragX: CGFloat?
+    private let trackHeight: CGFloat = 32
+    private let trackInset: CGFloat = 2
+    private var trackWidth: CGFloat { NotchTabLayoutPolicy.trackWidth(available: availableWidth, count: tabs.count) }
+    private var cellWidth: CGFloat { max(0, trackWidth - 2 * trackInset) / CGFloat(tabs.count) }
     private var selectedIndex: Int { tabs.firstIndex(where: { $0.view == coordinator.currentView }) ?? 0 }
-    private var bubbleX: CGFloat {
-        if let dragX { return min(max(4, dragX - (cellWidth - 2) / 2), trackWidth - cellWidth - 2) }
-        return 4 + CGFloat(selectedIndex) * cellWidth
+    private var isLifted: Bool { dragX != nil && rendering.allowsDecorativeMotion }
+    private var glassOpacity: Double { 1 - HomeTileSurfacePolicy.boundedTransparency(transparency) }
+    private var bubbleWidth: CGFloat { cellWidth + (isLifted ? 8 : 0) }
+    private var bubbleHeight: CGFloat { trackHeight - 2 * trackInset + (isLifted ? 8 : 0) }
+    private var bubbleCenterX: CGFloat {
+        let firstCenter = trackInset + cellWidth / 2
+        if let dragX {
+            return min(max(firstCenter, dragX), max(firstCenter, trackWidth - firstCenter))
+        }
+        return firstCenter + CGFloat(selectedIndex) * cellWidth
     }
     private var rendering: GlassPresentationPolicy {
         let native: Bool
@@ -54,6 +67,8 @@ struct TabSelectionView: View {
 
     private var allTabs: [TabModel] {
         standardTabs
+            + (showComputerConnectTab ? [TabModel(label: "Computer Connect", icon: "desktopcomputer", view: .computerConnect)] : [])
+            + (showHomeAssistantTab ? [TabModel(label:"Home Assistant",icon:"house.and.flag.fill",view:.homeAssistant)] : [])
             + (showToolsTab ? [TabModel(label: "Tools", icon: "square.grid.2x2", view: .tools)] : [])
             + (systemDashboardEnabled ? [TabModel(label: "System", icon: "gauge.with.dots.needle.50percent", view: .system)] : [])
             + (showWallpapersTab ? [TabModel(label: "Wallpapers", icon: "photo.on.rectangle.angled", view: .wallpapers)] : [])
@@ -67,35 +82,45 @@ struct TabSelectionView: View {
 
     var body: some View {
         ZStack(alignment: .leading) {
-            Capsule().fill(rendering.usesOpaqueSurfaces ? Color(white: 0.13) : Color.white.opacity(0.065))
+            Capsule()
+                .fill(rendering.usesOpaqueSurfaces ? Color(white: 0.13) : Color.white.opacity(0.12))
+                .overlay { Capsule().strokeBorder(.white.opacity(0.17), lineWidth: 1) }
+                .allowsHitTesting(false)
             selectionBubble
-                .frame(width: cellWidth - 2, height: 26)
-                .offset(x: bubbleX)
+                .shadow(color: .black.opacity(isLifted ? 0.38 : 0), radius: 5, y: 4)
+                .offset(x: (cellWidth - bubbleWidth) / 2, y: isLifted ? -2 : 0)
+                .animation(rendering.allowsDecorativeMotion ? .spring(response: 0.25, dampingFraction: 0.76) : nil,
+                           value: isLifted)
+                .offset(x: bubbleCenterX - cellWidth / 2)
                 .animation(rendering.allowsDecorativeMotion && dragX == nil
-                           ? .spring(response: 0.26, dampingFraction: 0.82) : nil, value: bubbleX)
+                           ? .spring(response: 0.34, dampingFraction: 0.68) : nil, value: bubbleCenterX)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             HStack(spacing: 0) {
                 ForEach(tabs) { tab in tabControl(tab) }
-            }.padding(.horizontal, 3)
+            }.padding(.horizontal, trackInset)
         }
-        .frame(width: trackWidth, height: 32)
+        .frame(width: trackWidth, height: trackHeight)
         .contentShape(Capsule())
         .simultaneousGesture(
             DragGesture(minimumDistance: 2, coordinateSpace: .local)
-                .onChanged { value in
-                    dragX = value.location.x
-                    select(at: value.location.x)
+                .updating($dragX) { value, position, _ in
+                    position = value.location.x
                 }
                 .onEnded { value in
                     select(at: value.location.x)
-                    dragX = nil
                 }
         )
         .onChange(of: systemDashboardEnabled) { _, enabled in
             if !enabled && coordinator.currentView == .system {
                 coordinator.currentView = .home
             }
+        }
+        .onChange(of: showComputerConnectTab) { _, enabled in
+            if !enabled && coordinator.currentView == .computerConnect { coordinator.currentView = .home }
+        }
+        .onChange(of: showHomeAssistantTab) { _, enabled in
+            if !enabled && coordinator.currentView == .homeAssistant { coordinator.currentView = .home }
         }
         .onChange(of: showToolsTab) { _, enabled in
             if !enabled && coordinator.currentView == .tools { coordinator.currentView = .home }
@@ -109,14 +134,31 @@ struct TabSelectionView: View {
     }
 
     @ViewBuilder private var selectionBubble: some View {
-        if #available(macOS 26.0, *), rendering.usesNativeGlass {
+        if dragX != nil && !rendering.usesOpaqueSurfaces {
+            // Clear system glass can still draw an opaque backing in a
+            // nonactivating notch panel. Keep the wallpaper visible directly.
+            Capsule()
+                .fill(.white.opacity(0.02 + 0.10 * glassOpacity))
+                .frame(width: bubbleWidth, height: bubbleHeight)
+                .overlay {
+                    Capsule().strokeBorder(
+                        LinearGradient(colors: [.white.opacity(0.54), .white.opacity(0.14)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 1
+                    )
+                }
+        } else if #available(macOS 26.0, *), rendering.usesNativeGlass {
             GlassEffectContainer {
                 Color.clear
-                    .glassEffect(.regular.tint(accent.opacity(0.28)).interactive(rendering.allowsDecorativeMotion), in: Capsule())
+                    .frame(width: bubbleWidth, height: bubbleHeight)
+                    .glassEffect(.regular.tint(accent.opacity(0.24))
+                        .interactive(rendering.allowsDecorativeMotion), in: Capsule())
                     .glassEffectID("selected-notch-tab", in: selectionAnimation)
             }
+            .opacity(0.22 + 0.78 * glassOpacity)
         } else {
-            Capsule().fill(rendering.usesOpaqueSurfaces ? Color(white: 0.3) : accent.opacity(0.32))
+            Capsule().fill(rendering.usesOpaqueSurfaces ? Color(white: 0.3) : accent.opacity(0.07 + 0.25 * glassOpacity))
+                .frame(width: bubbleWidth, height: bubbleHeight)
                 .overlay {
                     if rendering.usesOpaqueSurfaces { Capsule().strokeBorder(accent, lineWidth: 1.5) }
                 }
@@ -128,6 +170,7 @@ struct TabSelectionView: View {
 
     @ViewBuilder private func tabControl(_ tab: TabModel) -> some View {
         let selected = coordinator.currentView == tab.view
+        let highlighted = dragX.flatMap { pageIndex(at: $0) }.map { tabs[$0].id == tab.id } ?? selected
         Group {
             if tab.label == "More" {
                 Menu {
@@ -145,12 +188,16 @@ struct TabSelectionView: View {
                 TabButton(label: tab.label, icon: tab.icon, selected: selected, onClick: { select(tab) }, width: cellWidth)
                     .buttonStyle(.plain)
             }
-        }.font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(selected ? .white : Color.white.opacity(rendering.usesOpaqueSurfaces ? 0.82 : 0.66))
+        }.font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(highlighted ? .white : Color.white.opacity(rendering.usesOpaqueSurfaces ? 0.82 : 0.66))
+    }
+
+    private func pageIndex(at x: CGFloat) -> Int? {
+        NotchTabLayoutPolicy.index(at: Double(x - trackInset), width: Double(trackWidth - 2 * trackInset), count: tabs.count)
     }
 
     private func select(at x: CGFloat) {
-        guard let index = NotchTabLayoutPolicy.index(at: Double(x - 3), width: Double(trackWidth - 6), count: tabs.count) else { return }
+        guard let index = pageIndex(at: x) else { return }
         guard tabs[index].label != "More" else { return }
         select(tabs[index])
     }

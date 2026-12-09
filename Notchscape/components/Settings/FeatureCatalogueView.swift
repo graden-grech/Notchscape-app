@@ -14,6 +14,7 @@ struct FeatureCatalogueView: View {
         Form {
             Section("Tools on Demand") {
                 LabeledContent("Workspace Tools", value: "Calculator, snippets, Quicklinks, clocks, event countdown")
+                LabeledContent("File Encryption", value: "Encrypt or decrypt a copy with a passphrase")
                 Button("Capture Studio…") { CaptureStudioController.shared.show() }
                 Text("Image markup, explicit capture library indexing, silent screen recording, trim and media/GIF conversion. Closing Capture Studio stops recording and clears its private image/search cache.").font(.caption).foregroundStyle(.secondary)
                 Button("Windows & Workspaces…") { WindowToolsController.shared.show() }
@@ -40,7 +41,7 @@ struct FeatureCatalogueView: View {
                 Button("Tools Settings…") { SettingsWindowController.shared.showWindow(section: "Tools") }
             }
             Section("Finder & Shortcuts") {
-                Text("Finder → Services offers Add to Shelf, Convert Images to PNG, and Create PDF. macOS may require enabling these in Keyboard → Keyboard Shortcuts → Services after installing the app. All actions operate on the selected files and preserve originals.")
+                Text("Finder → Services offers Add to Shelf, image conversion to PNG, JPEG, or HEIC, and Create PDF. macOS may require enabling these in Keyboard → Keyboard Shortcuts → Services after installing the app. All actions operate on the selected files and preserve originals.")
                 Text("Apple Shortcuts: Open Notchscape Commands and Open Notchscape Workspace Tools. Safe notchscape://open/commands, /tools and /settings links only open foreground surfaces; they cannot run commands or start recording.").font(.caption).foregroundStyle(.secondary)
             }
         }.formStyle(.grouped)

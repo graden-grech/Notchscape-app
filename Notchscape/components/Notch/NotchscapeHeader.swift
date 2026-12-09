@@ -25,6 +25,7 @@ struct NotchscapeHeader: View {
     @Default(.hideBatteryWhenAbsent) private var hideBatteryWhenAbsent
     @Default(.showBatteryIndicator) private var showBatteryIndicator
     @Default(.desktopSnowEnabled) private var desktopSnowEnabled
+    @Default(.externalMenuBarRevealEnabled) private var externalMenuBarRevealEnabled
 
     private var accent: Color {
         Color(nsColor: NSColor.resolvedAccent(theme: appTheme, customEnabled: useCustomAccentColor, customData: customAccentColorData))
@@ -53,22 +54,47 @@ struct NotchscapeHeader: View {
         return PhysicalNotchGeometry(width: gap.width, height: gap.height, centerOffset: gap.centerOffset)
     }
 
+    private var showsMenuBarArrow: Bool {
+        guard let screen, let displayGeometry else { return false }
+        return ExternalMenuBarRevealPolicy.canReveal(enabled: externalMenuBarRevealEnabled,
+            external: !screen.isBuiltInDisplay, hasPhysicalNotch: displayGeometry.usesLegacyNotchLayout)
+    }
+
+    private var menuBarArrowLabel: String {
+        vm.menuBarRevealed ? "Restore notch position" : "Reveal the menu bar"
+    }
+
     private var headerRowHeight: CGFloat {
         CGFloat(NotchHeaderLayoutPolicy.rowHeight(
             closedHeight: Double(vm.effectiveClosedNotchHeight),
             hasPhysicalNotch: displayGeometry?.usesLegacyNotchLayout == true))
     }
 
+    private var leftControlWidth: CGFloat {
+        (vm.notchSize.width - vm.closedNotchSize.width) / 2 - 24
+    }
+
+    private var showsSnowControl: Bool {
+        desktopSnowEnabled && vm.notchState == .open && leftControlWidth >= 180
+    }
+
+    private var headerDecoration: String? {
+        guard coordinator.currentView == .home, !appTheme.hasHomeScene,
+              displayGeometry?.usesLegacyNotchLayout == true else { return nil }
+        return appTheme.homeDecoration
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             HStack {
                 if (!tvm.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf] {
-                    TabSelectionView()
+                    TabSelectionView(availableWidth: vm.notchState == .open
+                        ? max(0, leftControlWidth - (showsSnowControl ? 36 : 0) - (headerDecoration == nil ? 0 : 32))
+                        : 140)
                 } else if vm.notchState == .open {
                     EmptyView()
                 }
-                if desktopSnowEnabled, vm.notchState == .open,
-                   (vm.notchSize.width - vm.closedNotchSize.width) / 2 - 24 >= 180 {
+                if showsSnowControl {
                     Button { desktopSnowEnabled = false } label: {
                         Image(systemName: "snowflake")
                             .font(.system(size: 13, weight: .medium))
@@ -77,10 +103,7 @@ struct NotchscapeHeader: View {
                     .controlSize(.small).notchGlassButton(circular: true)
                     .help("Stop snow").accessibilityLabel("Stop snow")
                 }
-                if coordinator.currentView == .home,
-                   !appTheme.hasHomeScene,
-                   let decoration = appTheme.homeDecoration,
-                   displayGeometry?.usesLegacyNotchLayout == true {
+                if let decoration = headerDecoration {
                     Text(decoration)
                         .font(.system(size: 20))
                         .accessibilityHidden(true)
@@ -106,6 +129,25 @@ struct NotchscapeHeader: View {
                     .offset(x: CGFloat(physicalNotch?.centerOffset ?? 0),
                             y: CGFloat(physicalNotch?.expandedHeaderTopOffset ?? 0))
                     .frame(width: vm.closedNotchSize.width, height: headerRowHeight, alignment: .top)
+                    .overlay(alignment: .leading) {
+                        if showsMenuBarArrow {
+                            Button {
+                                vm.setMenuBarRevealed(!vm.menuBarRevealed)
+                            } label: {
+                                Image(systemName: vm.menuBarRevealed ? "chevron.up" : "chevron.down")
+                                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Circle())
+                                    .liquidGlassCapsule()
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.leading, 7)
+                            .help(menuBarArrowLabel)
+                            .accessibilityLabel(menuBarArrowLabel)
+                        }
+                    }
                     .overlay {
                         if coordinator.currentView == .home,
                            !appTheme.hasHomeScene,
@@ -198,6 +240,9 @@ struct NotchscapeHeader: View {
             .zIndex(2)
         }
         .foregroundColor(.gray)
+        .onChange(of: showsMenuBarArrow) { _, shown in
+            if !shown { vm.setMenuBarRevealed(false) }
+        }
         .tint(accent)
         .accentColor(accent)
         .environmentObject(vm)

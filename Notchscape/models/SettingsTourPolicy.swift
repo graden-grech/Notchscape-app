@@ -54,7 +54,7 @@ enum SettingsTourChapter: String, CaseIterable, Identifiable {
         case .makeItYours: [
             .init(sectionID: "General", summary: "Choose your displays, Notch or Dynamic Island, hover behavior and Dock visibility.", suggestion: "New users start with all displays enabled. You can hide external displays here."),
             .init(sectionID: "Store", summary: "Browse Features, Theme Packs and the capabilities included in this preview.", suggestion: "Separate downloads are not published yet. Browsing Add-ons does not enable features or ask for access."),
-            .init(sectionID: "Appearance", summary: "Choose a theme, accent and icon, then arrange or hide Home tiles.", suggestion: "Open a focused page for themes, Home layout, app icons or effects.", subpageIDs: ["Themes", "HomeLayout", "AppIcon", "Effects"]),
+            .init(sectionID: "Appearance", summary: "Choose a theme, accent and icon, then arrange or hide Home tiles.", suggestion: "Open a focused page for themes, Home layout, app icons or desktop weather.", subpageIDs: ["Themes", "HomeLayout", "AppIcon", "Effects", "DesktopWeather"]),
             .init(sectionID: "Modes", summary: "Apply a group of temporary settings for work, study, gaming or travel.", suggestion: "Restore your personal settings when you're finished with a mode.")
         ]
         case .yourDay: [
@@ -70,12 +70,14 @@ enum SettingsTourChapter: String, CaseIterable, Identifiable {
         ]
         case .workspace: [
             .init(sectionID: "Dock", summary: "Keep chosen apps, folders and widget cards in an optional native workspace.", suggestion: "Enable it here and open it when needed. Your Mac's Dock settings stay under your control."),
-            .init(sectionID: "Tools", summary: "Explore quick notes, text recognition, clipboard, capture and other utilities.", suggestion: "Private features such as input sharing, clipboard history and recording require an explicit choice.", subpageIDs: ["ScreenBridge"]),
+            .init(sectionID: "Tools", summary: "Explore quick notes, text recognition, clipboard, capture and other utilities.", suggestion: "Private features such as clipboard history and recording require an explicit choice."),
+            .init(sectionID: "ScreenBridge", summary: "Use Computer Connect to share a mouse and keyboard between a Mac and a trusted Windows PC.", suggestion: "Pair explicitly and choose your display arrangement. The notch tab provides quick connection controls."),
             .init(sectionID: "Wallpapers", summary: "Browse wallpapers, save favorites and optionally rotate your desktop.", suggestion: "Preview first; Apply changes your wallpaper. Automatic rotation is optional."),
             .init(sectionID: "Shelf", summary: "Keep files close by and choose how drag-and-drop and sharing behave.", suggestion: "Use the Shelf when you need it; your Home layout stays separate."),
             .init(sectionID: "Shortcuts", summary: "Choose keyboard shortcuts for the actions you use often.", suggestion: "Start with one or two shortcuts you will remember.")
         ]
         case .yourMac: [
+            .init(sectionID: "HomeAssistant", summary: "Choose lights, scenes, sensors and thermostat controls for the notch.", suggestion: "Enter your HTTPS server and a token, then select the entity IDs you want to use."),
             .init(sectionID: "System", summary: "Optionally show CPU, memory, storage and thermal information in the System tab.", suggestion: "Stats refresh while that tab is visible. Fan monitoring doesn't override Apple's cooling."),
             .init(sectionID: "Battery", summary: "Choose the original or enhanced battery display, percentage and optional alerts.", suggestion: "The original display remains available if you prefer the simpler look.")
         ]

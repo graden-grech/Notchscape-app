@@ -304,7 +304,7 @@ struct NotchAccountConfiguration {
     private func capture() throws -> AccountSettingsDocument {
         var values: [String: AccountSettingValue] = [:]
         func add(_ key: Defaults.Key<Bool>) { values[key.name] = .bool(Defaults[key]) }
-        [Defaults.Keys.appIconFollowsTheme, .automaticSeasonalThemes, .seasonalHalloween, .seasonalChristmas,
+        [Defaults.Keys.appIconFollowsTheme, .automaticSeasonalThemes, .seasonalHalloween, .seasonalChristmas, .seasonalEaster, .seasonalSpring, .seasonalSummer,
          .weatherOnLiveTab, .tileShowLabels, .playerColorTinting, .useMusicVisualizer, .showShuffleAndRepeat,
          .coloredSpectrogram, .showBatteryIndicator, .showBatteryPercentage, .showPowerStatusIcons,
          .hideBatteryWhenAbsent, .hideCompletedReminders].forEach(add)
@@ -325,7 +325,7 @@ struct NotchAccountConfiguration {
         func applyBool(_ key: Defaults.Key<Bool>) {
             if case .bool(let value) = document.values[key.name] { Defaults[key] = value }
         }
-        [Defaults.Keys.appIconFollowsTheme, .automaticSeasonalThemes, .seasonalHalloween, .seasonalChristmas,
+        [Defaults.Keys.appIconFollowsTheme, .automaticSeasonalThemes, .seasonalHalloween, .seasonalChristmas, .seasonalEaster, .seasonalSpring, .seasonalSummer,
          .weatherOnLiveTab, .tileShowLabels, .playerColorTinting, .useMusicVisualizer, .showShuffleAndRepeat,
          .coloredSpectrogram, .showBatteryIndicator, .showBatteryPercentage, .showPowerStatusIcons,
          .hideBatteryWhenAbsent, .hideCompletedReminders].forEach(applyBool)

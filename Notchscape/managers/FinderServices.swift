@@ -10,7 +10,7 @@ final class NotchscapeFinderServices: NSObject {
         let urls = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).filter(\.isFileURL)
         guard !urls.isEmpty, urls.count <= 20 else { error.pointee = "Select between 1 and 20 local files."; return }
         let operation = userData ?? "shelf"
-        guard ["shelf", "png", "pdf"].contains(operation) else { return }
+        guard ["shelf", "png", "jpeg", "heic", "pdf"].contains(operation) else { return }
         if operation != "shelf" {
             guard urls.allSatisfy({ CaptureImagePolicy.load($0, thumbnail: 32) != nil }) else { error.pointee = "Image actions accept images under 30 MB and 40 megapixels only."; return }
         }
@@ -18,10 +18,18 @@ final class NotchscapeFinderServices: NSObject {
             guard WorkspaceAccess.privateToolsAllowed else { return }
             var outputs: [URL] = []
             do {
-                if operation == "png" {
+                if ["png", "jpeg", "heic"].contains(operation) {
+                    let format: ImageConversionOptions.ImageFormat
+                    let quality: Double
+                    switch operation {
+                    case "png": format = .png; quality = 1
+                    case "jpeg": format = .jpeg; quality = 0.9
+                    case "heic": format = .heic; quality = 0.86
+                    default: return
+                    }
                     for url in urls {
                         guard WorkspaceAccess.privateToolsAllowed else { return }
-                        if let output = try await ImageProcessingService.shared.convertImage(from: url, options: .init(format: .png, compressionQuality: 1, maxDimension: 8192, removeMetadata: true)) { outputs.append(output) }
+                        if let output = try await ImageProcessingService.shared.convertImage(from: url, options: .init(format: format, compressionQuality: quality, maxDimension: 8192, removeMetadata: true)) { outputs.append(output) }
                     }
                 } else if operation == "pdf" {
                     if let output = try await ImageProcessingService.shared.createPDF(from: urls) { outputs = [output] }

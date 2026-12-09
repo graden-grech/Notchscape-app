@@ -49,6 +49,10 @@ struct FaceUnlockSettingsView: View {
     @State private var identityToRename: FaceIdentitySummary?
     @State private var renamedLabel = ""
 
+    private var settingsWindow: NSWindow? {
+        embedded ? SettingsWindowController.shared.window : FaceUnlockWindowController.shared.window
+    }
+
     var body: some View {
         if FaceUnlockManager.featureEnabled {
             availableContent
@@ -84,6 +88,11 @@ struct FaceUnlockSettingsView: View {
                     }
                 }
                 Section {
+                    if let notice = manager.helperProfileNotice {
+                        Label(notice, systemImage: "clock.badge.exclamationmark")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
                     Label(manager.statusMessage, systemImage: manager.statusSymbol)
                         .accessibilityIdentifier("FaceUnlockStatus")
                     if let error = manager.errorMessage {
@@ -101,17 +110,23 @@ struct FaceUnlockSettingsView: View {
                     Section {
                         Text("Your faces and saved Mac password are encrypted on this Mac. Unlock these settings with Touch ID or your device password when you want to make changes.")
                         Button(manager.hasVault ? "Unlock Face Unlock Settings…" : "Set Up Face Unlock…") {
-                            Task { await manager.openVault() }
+                            let source = settingsWindow
+                            Task { @MainActor [weak source] in
+                                await manager.openVault()
+                                guard manager.isVaultAuthorized, let source, source.isVisible,
+                                      !source.isMiniaturized else { return }
+                                source.orderFrontRegardless()
+                                NSApp.activate()
+                                source.makeKeyAndOrderFront(nil)
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(manager.isBusy)
-                        DisclosureGroup("Troubleshoot Setup") {
-                            Button("Check Setup") { Task { await manager.checkStorageAvailability() } }
+                        Button("Check Protected Storage") { Task { await manager.checkStorageAvailability() } }
+                            .disabled(manager.isBusy)
+                        if manager.canRecoverUnfinishedSetup {
+                            Button("Recover Setup…") { Task { await manager.recoverUnfinishedSetup() } }
                                 .disabled(manager.isBusy)
-                            if manager.canRecoverUnfinishedSetup {
-                                Button("Recover Setup…") { Task { await manager.recoverUnfinishedSetup() } }
-                                    .disabled(manager.isBusy)
-                            }
                         }
                     } header: { Text("Get Started") }
                 } else {
@@ -272,10 +287,16 @@ struct FaceUnlockSettingsView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(.effectiveAccent)
         .controlSize(.regular)
-        .sheet(isPresented: Binding(get: { manager.showsCameraGuide }, set: { shown in
-            if !shown && manager.showsCameraGuide { manager.cancelCapture() }
-        })) {
-            FaceScanSessionSheet(manager: manager)
+        .onChange(of: manager.showsCameraGuide, initial: true) { _, shown in
+            guard let source = settingsWindow else { return }
+            if shown { FaceScanNotchPanel.shared.show(from: source, manager: manager) }
+            else { FaceScanNotchPanel.shared.dismiss(from: source) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            restoreScanPanel()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didDeminiaturizeNotification)) { notification in
+            if let window = notification.object as? NSWindow, window === settingsWindow { restoreScanPanel() }
         }
         .confirmationDialog("Delete this face?", isPresented: Binding(
             get: { identityToDelete != nil }, set: { if !$0 { identityToDelete = nil } })) {
@@ -289,7 +310,11 @@ struct FaceUnlockSettingsView: View {
         .confirmationDialog("Delete all Face Unlock data?", isPresented: $confirmDeleteVault) {
             Button("Delete Local Vault", role: .destructive) { Task { await manager.deleteAllData() } }
         } message: { Text("Removes enrolled faces, the saved Mac password and the vault key. Your Mac account is unchanged.") }
-        .onDisappear { macPassword = ""; manager.closeSettings() }
+        .onDisappear {
+            macPassword = ""
+            if let source = settingsWindow { FaceScanNotchPanel.shared.dismiss(from: source) }
+            manager.closeSettings()
+        }
         .onAppear { manager.refreshCompanionAvailability() }
         .onChange(of: manager.isVaultAuthorized) { _, authorized in
             if !authorized { macPassword = ""; acceptsConvenienceTradeoff = false }
@@ -307,23 +332,87 @@ struct FaceUnlockSettingsView: View {
                 }
             }
     }
+    private func restoreScanPanel() {
+        guard manager.showsCameraGuide, let source = settingsWindow, source.isVisible else { return }
+        FaceScanNotchPanel.shared.show(from: source, manager: manager)
+    }
+
 }
 
-/// Uses the already-authorized capture pipeline. Rendering this view never starts a camera.
-struct FaceScanSessionSheet: View {
+/// Hosts the existing local camera guide below the visible notch or island.
+/// The panel never activates the app or acquires a camera on its own.
+@MainActor
+private final class FaceScanNotchPanel: NSPanel {
+    static let shared = FaceScanNotchPanel(contentRect: .zero,
+        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private weak var source: NSWindow?
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    func show(from window: NSWindow, manager: FaceUnlockManager) {
+        guard (source == nil || source === window), window.isVisible, !window.isMiniaturized else { return }
+        if source === window {
+            if !isVisible { orderFrontRegardless() }
+            return
+        }
+        let eligible = NSScreen.screens.filter { Defaults[.showOnExternalDisplays] || $0.isBuiltInDisplay }
+        let selected = eligible.first { $0.displayUUID == NotchscapeCoordinator.shared.selectedScreenUUID }
+        let screen = (Defaults[.showOnAllDisplays] ? window.screen.flatMap { eligible.contains($0) ? $0 : nil } : selected)
+            ?? selected ?? eligible.first ?? window.screen
+        guard let screen else { manager.cancelCapture(); return }
+        let bounds = screen.visibleFrame
+        let notchHeight = getClosedNotchSize(screenUUID: screen.displayUUID).height
+        let top = min(bounds.maxY, screen.frame.maxY - max(screen.safeAreaInsets.top, notchHeight))
+        let width = min(460, bounds.width - 16)
+        let height = min(515, top - bounds.minY - 8)
+        guard width > 0, height > 0 else { manager.cancelCapture(); return }
+        let x = max(bounds.minX, min(screen.frame.midX - width / 2, bounds.maxX - width))
+        source = window
+        title = "Face Scan"
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        hidesOnDeactivate = true
+        becomesKeyOnlyIfNeeded = true
+        isReleasedWhenClosed = false
+        level = .floating
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
+        setFrame(NSRect(x: x, y: top - height, width: width, height: height), display: false)
+        contentView = NSHostingView(rootView: FaceScanSessionPanel(manager: manager)
+            .frame(width: width, height: height))
+        orderFrontRegardless()
+    }
+
+    func dismiss(from window: NSWindow) {
+        guard source === window else { return }
+        orderOut(nil)
+        contentView = nil
+        source = nil
+    }
+}
+
+private struct FaceScanSessionPanel: View {
     @ObservedObject var manager: FaceUnlockManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealed = false
 
     var body: some View {
         VStack(spacing: 16) {
             ScrollView {
                 FaceScanCameraCard(source: manager.showsCameraGuide ? manager.cameraPreview : nil,
-                    guidance: manager.captureGuidance, symbol: manager.captureSymbol, progress: manager.captureProgress)
+                    guidance: manager.captureGuidance, symbol: manager.captureSymbol, progress: manager.captureProgress,
+                    step: manager.enrollmentStep, holdProgress: manager.enrollmentHoldProgress)
             }
             Button("Cancel", role: .cancel) { manager.cancelCapture() }
                 .keyboardShortcut(.cancelAction).buttonStyle(.bordered)
         }
-        .padding(24).frame(width: 500, height: 600)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .padding(18)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 26))
+        .opacity(revealed ? 1 : 0)
+        .scaleEffect(revealed ? 1 : 0.88, anchor: .top)
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)) { revealed = true }
+        }
     }
 }
 
@@ -333,13 +422,35 @@ struct FaceScanCameraCard: View {
     let guidance: String
     var symbol: String = "person.crop.square"
     let progress: Double
+    var step: Int? = nil
+    var holdProgress: Double? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var completed: Double { FaceScanPreviewPolicy.progress(progress) }
+    private var completed: Double {
+        guard let step else { return FaceScanPreviewPolicy.progress(progress) }
+        if progress == 1 { return 1 }
+        return FaceScanPreviewPolicy.progress((Double(step - 1) + (holdProgress ?? 0)) / 3)
+    }
     private var hasPreview: Bool { source?.isValid == true || image != nil }
+    private var enrollmentInstruction: String {
+        if !hasPreview { return "Preparing the camera…" }
+        if holdProgress != nil { return "Hold that position." }
+        return guidance
+    }
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("Face Scan").font(.title2.weight(.semibold))
+            if let step {
+                VStack(spacing: 4) {
+                    Text("Step \(step) of 3")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Label(enrollmentInstruction, systemImage: holdProgress == nil ? symbol : "viewfinder")
+                        .font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+                        .frame(minHeight: 32)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            } else {
+                Text("Face Scan").font(.title2.weight(.semibold))
+            }
             ZStack {
                 Color.black
                 if let source, source.isValid {
@@ -366,12 +477,18 @@ struct FaceScanCameraCard: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Face scan camera guide")
             .accessibilityValue(hasPreview ? "Camera ready" : "Preparing camera")
-            Label(guidance, systemImage: symbol)
-                .font(.headline).multilineTextAlignment(.center)
-                .frame(minHeight: 40).fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.updatesFrequently)
-            Text(hasPreview ? "Keep your face inside the oval." : "Preparing the camera…")
-                .font(.callout).foregroundStyle(.secondary)
+            if step != nil {
+                Text("Keep your face inside the oval.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .accessibilityValue(holdProgress.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "")
+            } else {
+                Label(guidance, systemImage: symbol)
+                    .font(.headline).multilineTextAlignment(.center)
+                    .frame(minHeight: 40).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.updatesFrequently)
+                Text(hasPreview ? "Keep your face inside the oval." : "Preparing the camera…")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Label("Camera images aren’t saved or uploaded.", systemImage: "lock.shield")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }

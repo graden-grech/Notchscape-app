@@ -52,11 +52,29 @@ final class FaceUnlockActivityCenter: ObservableObject {
 @MainActor
 final class FaceUnlockManager: ObservableObject {
     static let shared = FaceUnlockManager()
+    private static let helperURL = Bundle.main.bundleURL
+        .appendingPathComponent("Contents/XPCServices/NotchscapeFaceVault.xpc")
     static var featureEnabled: Bool {
         FaceUnlockFeaturePolicy.permits(
             configurationValue: Bundle.main.object(forInfoDictionaryKey: "NotchFaceUnlockEnabled"),
-            hasProtectedHelper: FileManager.default.fileExists(atPath: Bundle.main.bundleURL
-                .appendingPathComponent("Contents/XPCServices/NotchscapeFaceVault.xpc").path))
+            hasProtectedHelper: FileManager.default.fileExists(atPath: helperURL.path))
+    }
+    private static let profileExpiration: Date? = {
+        guard let raw = Bundle(url: helperURL)?.object(forInfoDictionaryKey: "FaceVaultProfileExpiration") as? String else { return nil }
+        return ISO8601DateFormatter().date(from: raw)
+    }()
+    private enum HelperProfileError: Error { case missing, expired }
+
+    var helperProfileNotice: String? {
+        guard let expiry = Self.profileExpiration else { return "The protected helper has no valid development profile." }
+        let end = expiry.formatted(date: .abbreviated, time: .shortened)
+        if expiry <= .now { return "The Face Unlock development profile expired on \(end). A renewed local build is required." }
+        return expiry.timeIntervalSinceNow < 172_800 ? "This local Face Unlock profile expires on \(end)." : nil
+    }
+
+    private func requireHelperProfile() throws {
+        guard let expiry = Self.profileExpiration else { throw HelperProfileError.missing }
+        guard expiry > .now else { throw HelperProfileError.expired }
     }
     @Published private(set) var hasVault = false
     @Published private(set) var isVaultAuthorized = false
@@ -70,6 +88,9 @@ final class FaceUnlockManager: ObservableObject {
     @Published private(set) var captureGuidance = "Look at the camera."
     @Published private(set) var captureSymbol = "person.crop.square"
     @Published private(set) var captureProgress = 0.0
+    @Published private(set) var enrollmentStep: Int?
+    @Published private(set) var enrollmentHoldProgress: Double?
+    private var lastEnrollmentRejection: FaceCameraRejection?
     @Published private(set) var cameraPreview: FaceCameraPreviewSource?
     @Published private(set) var authorizedUntil: Date?
     @Published private(set) var automaticUnlockEnabled = false
@@ -170,6 +191,7 @@ final class FaceUnlockManager: ObservableObject {
 
     func openVault() async {
         guard Self.featureEnabled, !isBusy, desktopIsUnlocked else { return }
+        do { try requireHelperProfile() } catch { report(error); return }
         if convenienceAuthorization?.mode == .automaticWhileRunning {
             do { try await refreshVaultSummary(); isVaultAuthorized = true }
             catch { report(error) }
@@ -290,18 +312,23 @@ final class FaceUnlockManager: ObservableObject {
         capturePurpose = purpose
         cameraPreview?.revoke(); cameraPreview = nil
         let previewEnabled: Bool
+        let guidedEnrollment: Bool
         switch purpose {
-        case .enrollment, .recognitionTest: previewEnabled = true
-        case .screenUnlock: previewEnabled = false
+        case .enrollment: (previewEnabled, guidedEnrollment) = (true, true)
+        case .recognitionTest: (previewEnabled, guidedEnrollment) = (true, false)
+        case .screenUnlock: (previewEnabled, guidedEnrollment) = (false, false)
         }
         captureProgress = 0; captureGuidance = "Look straight at the camera."; captureSymbol = "person.crop.square"
+        enrollmentStep = guidedEnrollment ? 1 : nil
+        enrollmentHoldProgress = nil
+        lastEnrollmentRejection = nil
         let pipeline = FaceCameraPipeline(model: model,
-            configuration: FaceCameraConfiguration(maximumSessionDuration: 20)!,
+            configuration: FaceCameraConfiguration(maximumSessionDuration: guidedEnrollment ? 38 : 20)!,
             now: { FaceUnlockVault.monotonicNow() }, previewEnabled: previewEnabled) { [weak self] event in
                 Task { @MainActor in self?.handleCamera(event) }
             }
         self.pipeline = pipeline
-        let id = pipeline.start()
+        let id = pipeline.start(guidedEnrollment: guidedEnrollment)
         captureID = id
         recognition = FaceRecognitionSessionPolicy(captureID: id, startedAt: FaceUnlockVault.monotonicNow())
         isCapturing = true
@@ -344,11 +371,28 @@ final class FaceUnlockManager: ObservableObject {
                 FaceUnlockActivityCenter.shared.update(.unavailable, message: statusMessage,
                     expandedGuidance: presentation == .expanded, canRetry: attemptedLockGeneration != lockGeneration)
             }
-        case .rejected(let id, let reason):
+        case .rejected(let id, let reason, let retainedEnrollmentTurn):
             guard id == captureID else { return }
             recognition?.rejectFrame()
             recognitionReference = nil; recognitionAliases.removeAll()
+            if retainedEnrollmentTurn {
+                enrollmentHoldProgress = nil
+                if lastEnrollmentRejection == reason {
+                    let hint = reason == .poorLightingOrBlur
+                        ? "Turn slowly and hold still." : "Turn a little less. Keep both eyes visible."
+                    setGuidance(hint, symbol: "arrow.left.and.right", progress: 0.4)
+                }
+                lastEnrollmentRejection = reason
+                return
+            }
             enrollmentSamples.removeAll(); enrollmentReference = nil
+            if enrollmentStep != nil {
+                enrollmentHoldProgress = nil
+                let repeated = lastEnrollmentRejection == reason
+                lastEnrollmentRejection = reason
+                guard repeated else { return }
+                enrollmentStep = 1
+            }
             switch reason {
             case .noFace: setGuidance("Look at the camera.", symbol: "person.crop.square", progress: 0)
             case .multipleFaces: setGuidance("Keep only one face in view.", symbol: "person.2.slash", progress: 0)
@@ -361,6 +405,18 @@ final class FaceUnlockManager: ObservableObject {
                   observation.quality.isUsable, observation.embedding.schema == model?.schema else { return }
             let age = FaceUnlockVault.monotonicNow() - observation.timestamp
             guard age >= 0 && age <= 1.2 else { recognition?.rejectFrame(); return }
+            if case .enrollment = purpose {
+                lastEnrollmentRejection = nil
+                if enrollmentHoldProgress != observation.enrollmentHoldProgress {
+                    enrollmentHoldProgress = observation.enrollmentHoldProgress
+                }
+                switch observation.headMovement {
+                case .waitingForCenter: if enrollmentStep != 1 { enrollmentStep = 1 }
+                case .turn: if enrollmentStep != 2 { enrollmentStep = 2 }
+                case .returnToCenter, .completed: if enrollmentStep != 3 { enrollmentStep = 3 }
+                case .expired: break
+                }
+            }
             updateGuidance(observation.headMovement)
             guard observation.sessionID == captureID else { return }
             switch purpose {
@@ -690,6 +746,7 @@ final class FaceUnlockManager: ObservableObject {
     }
 
     private func startLockScreenRecognition() async {
+        guard (try? requireHelperProfile()) != nil else { return }
         guard isSystemLocked, !isSystemSleeping, ownedConsoleSessionIsActive, attemptedLockGeneration != lockGeneration,
               !isCapturing, let vault, let authorization = convenienceAuthorization,
               authorization.permitsRead(now: FaceUnlockVault.monotonicNow(), desktopIsActive: true, desktopIsUnlocked: false),
@@ -746,6 +803,7 @@ final class FaceUnlockManager: ObservableObject {
 
     private func localVault() throws -> FaceUnlockVault {
         guard Self.featureEnabled else { throw FaceVaultError.authenticationUnavailable }
+        try requireHelperProfile()
         if let vault { return vault }
         let vault = try FaceUnlockVault(directory: directory, vaultID: vaultID)
         self.vault = vault
@@ -774,7 +832,13 @@ final class FaceUnlockManager: ObservableObject {
     private func updateGuidance(_ progress: FaceHeadChallengeProgress) {
         switch progress {
         case .waitingForCenter: setGuidance("Look straight at the camera.", symbol: "person.crop.square", progress: 0.15)
-        case .turn(let direction): setGuidance(direction == .left ? "Turn your head gently left." : "Turn your head gently right.", symbol: direction == .left ? "arrow.turn.up.left" : "arrow.turn.up.right", progress: 0.4)
+        case .turn(let direction):
+            if enrollmentStep != nil {
+                setGuidance("Turn your head slightly to either side.", symbol: "arrow.left.and.right", progress: 0.4)
+            } else {
+                setGuidance(direction == .left ? "Turn slightly to your left." : "Turn slightly to your right.",
+                    symbol: direction == .left ? "arrow.left" : "arrow.right", progress: 0.4)
+            }
         case .returnToCenter: setGuidance("Face the camera again.", symbol: "person.crop.square", progress: 0.75)
         case .completed: setGuidance("Movement check complete.", symbol: "checkmark", progress: 1)
         case .expired: cancelCapture(); statusMessage = "The movement check timed out. Start again when ready."
@@ -822,7 +886,9 @@ final class FaceUnlockManager: ObservableObject {
 
     private func report(_ error: Error) {
         canRecoverUnfinishedSetup = false
-        if let failure = error as? ScreenUnlockFailure { errorMessage = failure.errorDescription }
+        if error is HelperProfileError {
+            errorMessage = helperProfileNotice ?? "The protected Face Unlock helper needs a refreshed local build."
+        } else if let failure = error as? ScreenUnlockFailure { errorMessage = failure.errorDescription }
         else if let failure = error as? FaceVaultError {
             switch failure {
             case .unfinishedSetup:

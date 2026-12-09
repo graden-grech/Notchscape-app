@@ -1,4 +1,37 @@
 import Foundation
+
+enum ExternalMenuBarRevealPolicy {
+    static func canReveal(enabled: Bool, external: Bool, hasPhysicalNotch: Bool) -> Bool {
+        enabled && external && !hasPhysicalNotch
+    }
+
+    static func topInset(top: Double, visibleTop: Double, systemThickness: Double) -> Double {
+        guard top.isFinite, visibleTop.isFinite, systemThickness.isFinite else { return 0 }
+        let thickness = max(0, min(64, systemThickness))
+        let reserved = max(0, min(64, top - visibleTop))
+        // Reserve at least the normal menu bar thickness when macOS auto-hides it.
+        return max(thickness, reserved) + 4
+    }
+}
+
+/// Yield to menu-bar utilities only in the menu bar beside the notch.
+enum NotchWindowLevelPolicy {
+    static let interactiveNotch = 27
+
+    static func acceptsPointer(_ pointer: CGPoint, windowFrame: CGRect, surface: CGSize, downwardOffset: CGFloat = 0) -> Bool {
+        guard surface.width > 0, surface.height > 0 else { return false }
+        let top = windowFrame.maxY - downwardOffset
+        let hitBounds = CGRect(x: windowFrame.midX - surface.width / 2,
+                               y: top - surface.height - 4,
+                               width: surface.width, height: surface.height + 4)
+        return windowFrame.contains(pointer) && hitBounds.contains(pointer)
+    }
+
+    static func passesThroughMenuBar(pointer: CGPoint, menuBar: CGRect, notchWidth: CGFloat, notchIsOpen: Bool = false) -> Bool {
+        let activationHalfWidth = max(0, notchWidth) / 2 + 8
+        return !notchIsOpen && menuBar.contains(pointer) && abs(pointer.x - menuBar.midX) > activationHalfWidth
+    }
+}
 import CoreGraphics
 
 /// Shared measurements for expanded controls, not the closed hardware notch.
@@ -15,6 +48,13 @@ enum NotchHeaderLayoutPolicy {
 }
 
 enum NotchGestureLayoutPolicy {
+    /// Track the gesture sample directly. Clamp overshoot before resizing the surface.
+    static func progress(translation: Double, threshold: Double, closing: Bool) -> Double {
+        guard translation.isFinite, threshold.isFinite, threshold > 0 else { return 0 }
+        let magnitude = min(1, max(0, translation / threshold)) * 20
+        return closing ? -magnitude : magnitude
+    }
+
     /// Hardware does not shrink with a software gesture. Keep its horizontal
     /// exclusion at display scale while retaining the existing vertical motion.
     static func horizontalScale(requested: Double, hasPhysicalNotch: Bool) -> Double {

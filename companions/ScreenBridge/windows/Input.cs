@@ -6,7 +6,22 @@ namespace ScreenBridge;
 
 public enum Side { right, left, above, below }
 
+internal static class PointerReclaimPolicy {
+    internal static bool IsPhysicalMotion(IntPtr device, ushort flags, int dx, int dy) =>
+        device != IntPtr.Zero && (flags & 1) == 0 && (dx != 0 || dy != 0);
+}
+
 internal static class DisplayPortal {
+    internal const int CrossingCooldownMs=25;
+    internal static int Carry(Point point,Rectangle bounds,Side edge) {
+        long distance=edge switch {
+            Side.left => (long)bounds.Left-point.X,
+            Side.right => (long)point.X-(bounds.Right-1),
+            Side.above => (long)bounds.Top-point.Y,
+            _ => (long)point.Y-(bounds.Bottom-1)
+        };
+        return (int)Math.Clamp(distance,0,64);
+    }
     internal static int SelectExtremeIndex(IReadOnlyList<Rectangle> displays, Side edge) {
         if (displays.Count == 0) return -1;
         var indices = Enumerable.Range(0, displays.Count);
@@ -44,6 +59,43 @@ internal static class DisplayPortal {
         selected.Contains(physicalPoint) && CanCross(physicalPoint, selected, displays, side, dx, dy);
 }
 
+// Keyboard ownership is independent of mouse transport. Track key-down ownership
+// so a focus change releases the old destination without leaking a held key.
+enum KeyboardRoute { Local, Mac, Suppress, MacAndLocal }
+sealed class KeyboardFocusRouter {
+    readonly HashSet<int> forwarded=[];
+    readonly HashSet<int> localDown=[];
+    readonly HashSet<int> suppressed=[];
+    public bool TargetMac {get;private set;}
+    public void SetTarget(bool mac,Action<int,bool> send) {
+        if(TargetMac==mac)return;
+        TargetMac=mac;
+        if(mac)return;
+        foreach(var key in forwarded) {
+            send(key,false);
+            if(!localDown.Contains(key))suppressed.Add(key);
+        }
+        forwarded.Clear();
+    }
+    public void AdoptModifier(int key,Action<int,bool> send) {
+        if(TargetMac && !suppressed.Contains(key) && forwarded.Add(key)) {
+            localDown.Add(key);send(key,true);
+        }
+    }
+    public KeyboardRoute Route(int key,bool down) {
+        if(down) {
+            if(suppressed.Contains(key))return KeyboardRoute.Suppress;
+            if(forwarded.Contains(key))return KeyboardRoute.Mac;
+            if(localDown.Contains(key))return TargetMac?KeyboardRoute.Suppress:KeyboardRoute.Local;
+            if(TargetMac){forwarded.Add(key);return KeyboardRoute.Mac;}
+            localDown.Add(key);return KeyboardRoute.Local;
+        }
+        var local=localDown.Remove(key);
+        if(forwarded.Remove(key))return local?KeyboardRoute.MacAndLocal:KeyboardRoute.Mac;
+        if(suppressed.Remove(key))return local?KeyboardRoute.Local:KeyboardRoute.Suppress;
+        return KeyboardRoute.Local;
+    }
+}
 public sealed class InputBridge : IDisposable {
     const ulong Marker = 0x53425247;
     const int RawInputMessage = 0x00FF;
@@ -58,6 +110,16 @@ public sealed class InputBridge : IDisposable {
     readonly HashSet<int> injectedKeys = [];
     readonly HashSet<int> injectedButtons = [];
     readonly HashSet<int> outgoingButtons = [];
+    Guid? armedFileDrag,crossedFileDrag;
+    DateTime armedFileUntil;
+    public Action<Guid>? FileDropped;
+    public void ArmFileDrag(Guid token) => Observe(Post(()=>{
+        if(connected && !remote && !receiving && outgoingButtons.SetEquals(new[]{0})) {
+            armedFileDrag=token;armedFileUntil=DateTime.UtcNow.AddSeconds(20);
+        }
+    }),"arm-file-drag");
+    public void CancelFileDrag()=>Observe(Post(()=>{armedFileDrag=null;crossedFileDrag=null;}),"cancel-file-drag");
+    bool CanCrossFileDrag=>armedFileDrag.HasValue && DateTime.UtcNow<armedFileUntil && outgoingButtons.SetEquals(new[]{0});
     readonly HashSet<int> physicalKeys = [];
 
     InputWindow? window;
@@ -69,7 +131,29 @@ public sealed class InputBridge : IDisposable {
     bool connected;
     bool remote;
     bool receiving;
-    bool cursorHidden;
+    bool keyboardRemote;
+    bool keyboardFollowsReturn;
+    readonly KeyboardFocusRouter keyboardFocus=new();
+    bool traceNextKeyboardRoute=true;
+    void SendKey(int key,bool down)=>Send?.Invoke(new {type="key",key,down});
+    void SetKeyboardTarget(bool mac) {
+        if(keyboardFocus.TargetMac==mac)return;
+        keyboardFocus.SetTarget(mac,SendKey);
+        traceNextKeyboardRoute=true;
+        Diagnostics.Write("keyboard-target", mac ? "Mac" : "Windows");
+        if(mac)foreach(var key in new[]{16,17,18,91})
+            if(physicalKeys.Contains(key))keyboardFocus.AdoptModifier(key,SendKey);
+    }
+    void ReclaimLocalKeyboard() {
+        if(!keyboardRemote)return;
+        keyboardRemote=false;SetKeyboardTarget(false);
+        Send?.Invoke(new {type="keyboard-focus",mac=false});
+    }
+    (double Start,double End) portalSpan=(0,1);
+    bool dualPortal;
+    Side? activeExit;
+    bool? localPointerOwner;
+    CursorConcealer? cursorConcealer;
     DateTime entered = DateTime.MinValue;
     Side side = Side.right;
     Rectangle bridgeBounds = Screen.PrimaryScreen?.Bounds ?? SystemInformation.VirtualScreen;
@@ -118,6 +202,7 @@ public sealed class InputBridge : IDisposable {
             } catch (Exception exception) {
                 Diagnostics.Write("input-thread-release", exception: exception);
             }
+            cursorConcealer?.Dispose();
             if (mouseHook != IntPtr.Zero) UnhookWindowsHookEx(mouseHook);
             if (keyHook != IntPtr.Zero) UnhookWindowsHookEx(keyHook);
             mouseHook = keyHook = IntPtr.Zero;
@@ -141,7 +226,7 @@ public sealed class InputBridge : IDisposable {
     void DrainCommands() {
         while (commands.TryDequeue(out var command)) {
             try {
-                command.Action();
+                if(command.Completion.Task.IsCompleted)continue; command.Action();
                 command.Completion.TrySetResult();
             } catch (Exception exception) {
                 command.Completion.TrySetException(exception);
@@ -153,10 +238,16 @@ public sealed class InputBridge : IDisposable {
         while (commands.TryDequeue(out var command)) command.Completion.TrySetException(exception);
     }
 
-    public Task ConfigureAsync(Side selectedSide, Rectangle selected, IEnumerable<Rectangle> displays) {
+    public Task ConfigureAsync(Side selectedSide, Rectangle selected, IEnumerable<Rectangle> displays, (double Start,double End)? span=null, bool dual=false) {
         var displaySnapshot = displays.Distinct().ToArray();
         return Post(() => {
-            if (side != selectedSide || bridgeBounds != selected) ReturnLocalCore(false);
+            var geometryChanged=side != selectedSide || bridgeBounds != selected ||
+                portalSpan != (span ?? (0d,1d)) || dualPortal != dual;
+            // A monitor-layout exchange only invalidates an in-flight pointer
+            // crossing. Keyboard-only ownership has no display geometry.
+            if (geometryChanged && (remote || receiving)) ReturnLocalCore(notify: connected);
+            portalSpan=span ?? (0,1);
+            dualPortal=dual;
             side = selectedSide;
             bridgeBounds = selected;
             localDisplayBounds = displaySnapshot;
@@ -201,6 +292,32 @@ public sealed class InputBridge : IDisposable {
         };
     }
 
+    static Side OppositeEdge(Side edge) => edge switch { Side.left=>Side.right, Side.right=>Side.left, Side.above=>Side.below, _=>Side.above };
+    (double Start,double End) SpanFor(Side edge) => dualPortal ? (edge==Side.below ? (0d,.5d) : (0d,1d)) : portalSpan;
+    bool AllowedEdge(Side edge) => dualPortal ? edge is Side.left or Side.below : edge==Exit;
+    Side? Crossing(Point point,int dx,int dy,bool physical) {
+        var candidates=dualPortal ? (Math.Abs((long)dx)>Math.Abs((long)dy) ? new[]{Side.left,Side.below} : new[]{Side.below,Side.left}) : new[]{Exit};
+        foreach(var edge in candidates) {
+            var f=Fraction(point,bridgeBounds,edge);var span=SpanFor(edge);
+            if(f>=span.Start && f<=span.End && (physical ? DisplayPortal.CanStartCross(point,bridgeBounds,localDisplayBounds,edge,dx,dy) : DisplayPortal.CanCross(point,bridgeBounds,localDisplayBounds,edge,dx,dy))) return edge;
+        }
+        return null;
+    }
+    double PortalFraction(Point point,Side edge) {
+        var span=SpanFor(edge);
+        return Math.Clamp((Fraction(point,bridgeBounds,edge)-span.Start)/Math.Max(.00001,span.End-span.Start),0,1);
+    }
+    Point PortalPoint(double fraction,Side edge) {
+        var span=SpanFor(edge);
+        return EdgePoint(span.Start+Math.Clamp(fraction,0,1)*(span.End-span.Start),bridgeBounds,edge);
+    }
+    Side MessageExit(JsonElement message) {
+        if(message.TryGetProperty("edge",out var value) && value.ValueKind==JsonValueKind.String && Enum.TryParse<Side>(value.GetString(),out var macEdge)) {
+            var edge=OppositeEdge(macEdge);if(AllowedEdge(edge))return edge;
+        }
+        return activeExit ?? (dualPortal ? Side.below : Exit);
+    }
+
     void Warp(Point point) {
         var desktop = SystemInformation.VirtualScreen;
         Inject(new INPUT {
@@ -217,24 +334,42 @@ public sealed class InputBridge : IDisposable {
     }
 
     void HideCursor() {
-        if (cursorHidden) return;
-        ShowCursor(false);
-        cursorHidden = true;
+        cursorConcealer ??= new CursorConcealer();
+        if(cursorConcealer.Visible)return;
+        var point=Cursor.Position;
+        var screen=Screen.FromPoint(point).WorkingArea;
+        var insetX=Math.Min(24,Math.Max(0,(screen.Width-1)/2));
+        var insetY=Math.Min(24,Math.Max(0,(screen.Height-1)/2));
+        var parked=new Point(Math.Clamp(point.X,screen.Left+insetX,screen.Right-1-insetX),
+                             Math.Clamp(point.Y,screen.Top+insetY,screen.Bottom-1-insetY));
+        cursorConcealer.Conceal(parked);
+        if(parked!=point)Warp(parked);
     }
 
     void RestoreCursor() {
-        if (!cursorHidden) return;
-        ShowCursor(true);
-        cursorHidden = false;
+        if(cursorConcealer?.Visible==true) {
+            cursorConcealer.Reveal();
+            Cursor.Current=Cursors.Default;
+        }
     }
 
-    void ReturnLocalCore(bool notify, double? position = null) {
+    void ClaimLocalPointer() {
+        if(localPointerOwner==true)return;
+        localPointerOwner=true;
+        RestoreCursor();
+        Send?.Invoke(new {type="cursor-owner",owner="windows"});
+    }
+
+    void ReturnLocalCore(bool notify, double? position = null, Side? edge = null) {
         if (remote) {
             remote = false;
             RestoreCursor();
-            Warp(EdgePoint(position ?? 0.5, bridgeBounds, Exit));
+            Warp(PortalPoint(position ?? 0.5,edge ?? activeExit ?? Exit));
         } else RestoreCursor();
-        receiving = false;
+        localPointerOwner=null;
+        armedFileDrag=null;crossedFileDrag=null;
+        activeExit=null;
+        receiving = false;keyboardRemote=false;keyboardFollowsReturn=false;SetKeyboardTarget(false);
         outgoingButtons.Clear();
         ReleaseInjected();
         entered = DateTime.UtcNow;
@@ -254,15 +389,46 @@ public sealed class InputBridge : IDisposable {
                 var rawHeader = Marshal.PtrToStructure<RAWINPUTHEADER>(buffer);
                 if (rawHeader.Type != 0) return;
                 var mouse = Marshal.PtrToStructure<RAWMOUSE>(buffer + (int)header);
-                if ((mouse.Flags & 1) != 0) return;
-                if (connected && remote && (mouse.LastX != 0 || mouse.LastY != 0))
+                if (!connected || !PointerReclaimPolicy.IsPhysicalMotion(rawHeader.Device, mouse.Flags, mouse.LastX, mouse.LastY)) return;
+                if(receiving && injectedButtons.Count==0) {
+                    ReturnLocalCore(true);
+                    ClaimLocalPointer();
+                    return;
+                }
+                if(!remote && !receiving) { ClaimLocalPointer(); ReclaimLocalKeyboard(); }
+                if (remote) {
                     Send?.Invoke(new { type = "move", dx = mouse.LastX, dy = mouse.LastY });
+                } else if (!receiving && (outgoingButtons.Count == 0 || CanCrossFileDrag) && (DateTime.UtcNow - entered).TotalMilliseconds > DisplayPortal.CrossingCooldownMs) {
+                    ReclaimLocalKeyboard();
+                    GetCursorPos(out var cursor);
+                    var point = new Point(cursor.X, cursor.Y);
+                    if (Crossing(point,mouse.LastX,mouse.LastY,true) is Side edge)
+                        BeginRemote(point,edge,DisplayPortal.Carry(new Point(point.X+Math.Clamp(mouse.LastX,-64,64),point.Y+Math.Clamp(mouse.LastY,-64,64)),bridgeBounds,edge));
+                }
             } finally {
                 Marshal.FreeHGlobal(buffer);
             }
         } catch (Exception exception) {
             Diagnostics.Write("raw-input", exception: exception);
         }
+    }
+
+    void BeginRemote(Point point,Side edge,int carry=0) {
+        if (remote || receiving || !connected) return;
+        if(CanCrossFileDrag) {
+            crossedFileDrag=armedFileDrag;armedFileDrag=null;
+            // Release only the local source drag; never inject a click on the peer.
+            Button(0,false);
+        }
+        var fraction = PortalFraction(point,edge);
+        activeExit=edge;
+        remote = true;
+        localPointerOwner=false;
+        entered = DateTime.UtcNow;
+        Send?.Invoke(new { type = "enter", position = fraction, edge=OppositeEdge(edge).ToString(),carry });
+        keyboardRemote=false;SetKeyboardTarget(true);
+        HideCursor();
+        Status?.Invoke("Connected · controlling Mac");
     }
 
     IntPtr MouseHook(int code, IntPtr message, IntPtr info) {
@@ -279,27 +445,26 @@ public sealed class InputBridge : IDisposable {
         if (mouse.ExtraInfo.ToUInt64() == Marker) return CallNextHookEx(mouseHook, code, message, info);
         var kind = message.ToInt32();
         if ((mouse.Flags & 1) != 0) return CallNextHookEx(mouseHook, code, message, info);
-        if (receiving) {
+        // The cursor parking window can make Windows synthesize WM_MOUSEMOVE.
+        // Only device-backed Raw Input may reclaim an inactive pointer on motion;
+        // buttons and wheel events still reclaim immediately through this hook.
+        if (kind == 0x200 && (receiving || keyboardRemote || localPointerOwner == false))
+            return CallNextHookEx(mouseHook, code, message, info);
+        if (receiving && injectedButtons.Count==0) {
             ReturnLocalCore(true);
+            ClaimLocalPointer();
             return CallNextHookEx(mouseHook, code, message, info);
         }
+        if (!remote && !receiving) { ClaimLocalPointer(); ReclaimLocalKeyboard(); }
         if (kind == 0x200) {
             if (remote) return (IntPtr)1;
             GetCursorPos(out var cursor);
             var dx = mouse.Point.X - cursor.X;
             var dy = mouse.Point.Y - cursor.Y;
             var point = new Point(mouse.Point.X, mouse.Point.Y);
-            if (outgoingButtons.Count == 0 && (DateTime.UtcNow - entered).TotalMilliseconds > 350 &&
-                DisplayPortal.CanStartCross(point, bridgeBounds, localDisplayBounds, Exit, dx, dy)) {
-                var fraction = Fraction(point, bridgeBounds, Exit);
-                remote = true;
-                entered = DateTime.UtcNow;
-                Send?.Invoke(new { type = "enter", position = fraction });
-                foreach (var key in new[] { 16, 17, 18, 91 })
-                    if ((GetAsyncKeyState(key) & 0x8000) != 0) Send?.Invoke(new { type = "key", key, down = true });
-                Warp(EdgePoint(fraction, bridgeBounds, Exit));
-                HideCursor();
-                Status?.Invoke("Connected · controlling Mac");
+            if ((outgoingButtons.Count == 0 || CanCrossFileDrag) && (DateTime.UtcNow - entered).TotalMilliseconds > DisplayPortal.CrossingCooldownMs &&
+                Crossing(point,dx,dy,true) is Side edge) {
+                BeginRemote(point,edge,DisplayPortal.Carry(new Point(cursor.X+dx,cursor.Y+dy),bridgeBounds,edge));
                 return (IntPtr)1;
             }
         }
@@ -313,6 +478,13 @@ public sealed class InputBridge : IDisposable {
         if (button >= 0) {
             var down = kind is 0x201 or 0x204 or 0x207 or 0x20B;
             if (down) outgoingButtons.Add(button); else outgoingButtons.Remove(button);
+            if(button==0 && !down) {
+                armedFileDrag=null;
+                if(crossedFileDrag is Guid token) {
+                    crossedFileDrag=null;
+                    if(remote) {FileDropped?.Invoke(token);return (IntPtr)1;}
+                }
+            }
             if (remote) {
                 Send?.Invoke(new { type = "button", button, down });
                 return (IntPtr)1;
@@ -337,45 +509,71 @@ public sealed class InputBridge : IDisposable {
     }
 
     IntPtr KeyHookCore(int code, IntPtr message, IntPtr info) {
-        if (code < 0 || !connected) return CallNextHookEx(keyHook, code, message, info);
+        if (code < 0) return CallNextHookEx(keyHook, code, message, info);
         var key = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(info);
         if (key.ExtraInfo.ToUInt64() == Marker || (key.Flags & 0x10) != 0) return CallNextHookEx(keyHook, code, message, info);
         var down = message.ToInt32() is 0x100 or 0x104;
         var normalized = Normalize((int)key.Key);
         if (down) physicalKeys.Add(normalized); else physicalKeys.Remove(normalized);
+        if (!connected) {
+            var inactive=keyboardFocus.Route(normalized,down);
+            return inactive==KeyboardRoute.Suppress?(IntPtr)1:CallNextHookEx(keyHook,code,message,info);
+        }
         if (down && key.Key == 27 &&
             (physicalKeys.Contains(17) || (GetAsyncKeyState(17) & 0x8000) != 0) &&
             (physicalKeys.Contains(18) || (GetAsyncKeyState(18) & 0x8000) != 0)) {
             ReturnLocalCore(true);
             return (IntPtr)1;
         }
-        if (receiving) return CallNextHookEx(keyHook, code, message, info);
-        if (remote) {
-            Send?.Invoke(new { type = "key", key = normalized, down });
-            return (IntPtr)1;
+        var route=keyboardFocus.Route(normalized,down);
+        if(down && traceNextKeyboardRoute) {
+            traceNextKeyboardRoute=false;
+            Diagnostics.Write("keyboard-route", route.ToString());
         }
+        if(route is KeyboardRoute.Mac or KeyboardRoute.MacAndLocal)SendKey(normalized,down);
+        if(route is KeyboardRoute.Mac or KeyboardRoute.Suppress)return (IntPtr)1;
         return CallNextHookEx(keyHook, code, message, info);
     }
 
     void ReceiveCore(JsonElement message) {
         var type = message.GetProperty("type").GetString();
-        var position = message.TryGetProperty("position", out var positionValue) ? positionValue.GetDouble() : 0.5;
+        var position = message.TryGetProperty("position",out var positionValue) && positionValue.TryGetDouble(out var n) && double.IsFinite(n) ? Math.Clamp(n,0,1) : 0.5;
         switch (type) {
+            case "cursor-owner":
+                if(!remote && !receiving && message.TryGetProperty("owner",out var owner) &&
+                   owner.ValueKind==JsonValueKind.String && owner.GetString()=="mac") {
+                    localPointerOwner=false;
+                    HideCursor();
+                }
+                break;
+            case "keyboard-focus":
+                if(message.TryGetProperty("mac",out var mac) && mac.ValueKind is JsonValueKind.True or JsonValueKind.False) {
+                    keyboardRemote=mac.GetBoolean() && !receiving && !remote;
+                    SetKeyboardTarget(remote || keyboardRemote);
+                }
+                break;
             case "enter":
                 if (remote) ReturnLocalCore(false);
+                keyboardRemote=false;RestoreCursor();SetKeyboardTarget(false);
                 ReleaseInjected();
-                RestoreCursor();
+                localPointerOwner=true;
                 receiving = true;
+                keyboardFollowsReturn=message.TryGetProperty("keyboardFollows",out var follows) && follows.ValueKind==JsonValueKind.True;
                 entered = DateTime.UtcNow;
-                Warp(EdgePoint(position, bridgeBounds, Exit));
+                activeExit=MessageExit(message);
+                Warp(PortalPoint(position,activeExit.Value));
                 Status?.Invoke("Connected · Mac input controls Windows");
                 break;
             case "reject":
-                if (remote) ReturnLocalCore(false, position);
+                if (remote) ReturnLocalCore(false, position, MessageExit(message));
                 break;
             case "release":
+                ReturnLocalCore(false, position, MessageExit(message));
+                break;
             case "return":
-                ReturnLocalCore(false, position);
+                var cameBack=remote;
+                ReturnLocalCore(false, position, MessageExit(message));
+                if(cameBack)localPointerOwner=true;
                 break;
             case "move": {
                 if (!receiving) break;
@@ -385,22 +583,28 @@ public sealed class InputBridge : IDisposable {
                 var current = new Point(cursor.X, cursor.Y);
                 var target = new Point(current.X + dx, current.Y + dy);
                 if (injectedButtons.Count == 0 && bridgeBounds.Contains(current) &&
-                    (DateTime.UtcNow - entered).TotalMilliseconds > 350 &&
-                    DisplayPortal.CanCross(target, bridgeBounds, localDisplayBounds, Exit, dx, dy)) {
-                    Send?.Invoke(new { type = "return", position = Fraction(target, bridgeBounds, Exit) });
-                    receiving = false;
-                    ReleaseInjected();
-                    Status?.Invoke("Connected · controlling this Windows PC");
+                    (DateTime.UtcNow - entered).TotalMilliseconds > DisplayPortal.CrossingCooldownMs &&
+                    Crossing(target,dx,dy,false) is Side edge) {
+                    var handoff=new { type = "return", position = PortalFraction(target,edge), edge=OppositeEdge(edge).ToString(),carry=DisplayPortal.Carry(target,bridgeBounds,edge) };
+                    activeExit=null;
+                    receiving = false;keyboardRemote=keyboardFollowsReturn;keyboardFollowsReturn=false;
+                    ReleaseInjected();SetKeyboardTarget(keyboardRemote);
+                    localPointerOwner=false;HideCursor();
+                    Send?.Invoke(handoff);
+                    Status?.Invoke("Connected · controlling Mac");
                     break;
                 }
                 Inject(new INPUT { Type = 0, Data = new INPUTUNION { Mouse = new MOUSEINPUT { Dx = dx, Dy = dy, Flags = 1, ExtraInfo = (UIntPtr)Marker } } });
                 break;
             }
             case "key":
-                if (receiving) Key(message.GetProperty("key").GetInt32(), message.GetProperty("down").GetBoolean());
+                if (receiving && message.TryGetProperty("key",out var key) && key.TryGetInt32(out var vk) && vk is >=1 and <=255 && message.TryGetProperty("down",out var kd) && kd.ValueKind is JsonValueKind.True or JsonValueKind.False) Key(vk,kd.GetBoolean());
                 break;
             case "button":
-                if (receiving) Button(message.GetProperty("button").GetInt32(), message.GetProperty("down").GetBoolean());
+                if (receiving) {
+                    var down = message.GetProperty("down").GetBoolean();
+                    Button(message.GetProperty("button").GetInt32(), down);
+                }
                 break;
             case "scroll":
                 if (!receiving) break;
@@ -430,7 +634,7 @@ public sealed class InputBridge : IDisposable {
 
     void Button(int button, bool down) {
         if (button is < 0 or > 4) return;
-        Diagnostics.Write("remote-button", $"button={button};down={down}");
+        // Do not persist individual user input events.
         if (down) injectedButtons.Add(button); else injectedButtons.Remove(button);
         var flags = button switch { 0 => down ? 2u : 4u, 1 => down ? 8u : 16u, 2 => down ? 32u : 64u, _ => down ? 128u : 256u };
         Inject(new INPUT {
@@ -475,6 +679,56 @@ public sealed class InputBridge : IDisposable {
 
     sealed record InputCommand(Action Action, TaskCompletionSource Completion);
 
+    // A process-owned hit target for WM_SETCURSOR, independent of the
+    // foreground application's ShowCursor counter and system cursor theme.
+    sealed class CursorConcealer : Form {
+        const int SetCursorMessage=0x20;
+        readonly System.Windows.Forms.Timer reconcileTimer = new() { Interval=40 };
+        internal CursorConcealer() {
+            FormBorderStyle=FormBorderStyle.None;
+            Size=new Size(3,3);
+            StartPosition=FormStartPosition.Manual;
+            ShowInTaskbar=false;
+            TopMost=true;
+            BackColor=Color.Black;
+            reconcileTimer.Tick += (_,_)=>Reconcile();
+        }
+        protected override bool ShowWithoutActivation=>true;
+        protected override CreateParams CreateParams {
+            get { var cp=base.CreateParams; cp.ExStyle|=0x08000000|0x80; return cp; }
+        }
+        internal void Conceal(Point point) {
+            Location=new Point(point.X-1,point.Y-1);
+            if(!Visible)Show();
+            SetCursor(IntPtr.Zero);
+            reconcileTimer.Start();
+        }
+        internal void Reveal() {
+            reconcileTimer.Stop();
+            Hide();
+        }
+        void Reconcile() {
+            var cursor=new CURSORINFO { Size=Marshal.SizeOf<CURSORINFO>() };
+            if(!GetCursorInfo(ref cursor))return;
+            // A queued move or an application cursor update can land after
+            // the first park. Keep the hit target under that system cursor.
+            var bounds=new Rectangle(cursor.Position.X-1,cursor.Position.Y-1,3,3);
+            if(Bounds!=bounds)Bounds=bounds;
+            if(cursor.Cursor!=IntPtr.Zero)SetCursor(IntPtr.Zero);
+        }
+        protected override void Dispose(bool disposing) {
+            if(disposing)reconcileTimer.Dispose();
+            base.Dispose(disposing);
+        }
+        protected override void WndProc(ref Message message) {
+            if(message.Msg==0x84) {message.Result=(IntPtr)1;return;} // HTCLIENT
+            if(message.Msg==SetCursorMessage) {
+                SetCursor(IntPtr.Zero);message.Result=(IntPtr)1;return;
+            }
+            base.WndProc(ref message);
+        }
+    }
+
     sealed class InputWindow(InputBridge owner) : NativeWindow {
         internal void Create() => CreateHandle(new CreateParams { Caption = "ScreenBridge Input", Parent = (IntPtr)MessageOnlyWindow });
         internal void Destroy() { if (Handle != IntPtr.Zero) DestroyHandle(); }
@@ -491,6 +745,7 @@ public sealed class InputBridge : IDisposable {
 
     delegate IntPtr HookProc(int code, IntPtr message, IntPtr info);
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct CURSORINFO { public int Size,Flags;public IntPtr Cursor;public POINT Position; }
     [StructLayout(LayoutKind.Sequential)] struct MSLLHOOKSTRUCT { public POINT Point; public uint MouseData, Flags, Time; public UIntPtr ExtraInfo; }
     [StructLayout(LayoutKind.Sequential)] struct KBDLLHOOKSTRUCT { public uint Key, Scan, Flags, Time; public UIntPtr ExtraInfo; }
     [StructLayout(LayoutKind.Sequential)] struct RAWINPUTHEADER { public uint Type, Size; public IntPtr Device, WParam; }
@@ -521,5 +776,6 @@ public sealed class InputBridge : IDisposable {
     [DllImport("user32.dll")] static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, uint size);
     [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr handle, uint command, IntPtr data, ref uint length, uint header);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll")] static extern int ShowCursor(bool show);
+    [DllImport("user32.dll")] static extern IntPtr SetCursor(IntPtr cursor);
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO cursor);
 }

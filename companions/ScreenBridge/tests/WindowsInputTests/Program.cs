@@ -6,6 +6,11 @@ static void Require(bool condition, string message) {
     if (!condition) throw new InvalidOperationException(message);
 }
 
+Require(PointerReclaimPolicy.IsPhysicalMotion((IntPtr)1, 0, 1, 0), "Physical relative motion must reclaim the pointer");
+Require(!PointerReclaimPolicy.IsPhysicalMotion(IntPtr.Zero, 0, 1, 0), "Synthetic cursor movement must not reclaim keyboard focus");
+Require(!PointerReclaimPolicy.IsPhysicalMotion((IntPtr)1, 1, 20, 20), "Absolute cursor warps must not reclaim keyboard focus");
+Require(!PointerReclaimPolicy.IsPhysicalMotion((IntPtr)1, 0, 0, 0), "A stationary report must not reclaim keyboard focus");
+
 var session = new object();
 var buffer = new RemoteInputBuffer<object>();
 for (var index = 0; index < 1000; index++) {
@@ -89,4 +94,31 @@ await inputService.ConfigureAsync(Side.left, leftDisplay, localDisplays);
 await inputService.ConfigureAsync(Side.right, rightDisplay, localDisplays);
 inputService.Dispose();
 
+
+var keyboard = new KeyboardFocusRouter();
+var forwardedKeys = new List<(int Key,bool Down)>();
+void SendKeyboard(int key,bool down)=>forwardedKeys.Add((key,down));
+Require(keyboard.Route(65,true)==KeyboardRoute.Local && keyboard.Route(65,false)==KeyboardRoute.Local,"Keyboard starts on Windows");
+keyboard.SetTarget(true,SendKeyboard);
+Require(keyboard.Route(66,true)==KeyboardRoute.Mac && keyboard.Route(66,false)==KeyboardRoute.Mac,"Keyboard follows Mac pointer");
+Require(keyboard.Route(67,true)==KeyboardRoute.Mac,"Held remote key");
+keyboard.SetTarget(false,SendKeyboard);
+Require(forwardedKeys.SequenceEqual(new[]{(67,false)}),"Leaving Mac releases held remote keys");
+Require(keyboard.Route(67,true)==KeyboardRoute.Suppress && keyboard.Route(67,false)==KeyboardRoute.Suppress,"Held remote key cannot leak onto Windows");
+Require(keyboard.Route(68,true)==KeyboardRoute.Local && keyboard.Route(68,false)==KeyboardRoute.Local,"Windows keyboard restored");
+Require(keyboard.Route(17,true)==KeyboardRoute.Local,"Physical modifier held locally");
+keyboard.SetTarget(true,SendKeyboard);
+keyboard.AdoptModifier(17,SendKeyboard);
+Require(forwardedKeys.Last()==(17,true),"Existing modifier follows to Mac");
+Require(keyboard.Route(17,false)==KeyboardRoute.MacAndLocal,"Modifier released on both destinations");
+Require(keyboard.Route(69,true)==KeyboardRoute.Mac,"New remote key");
+keyboard.SetTarget(false,SendKeyboard);
+Require(keyboard.Route(69,false)==KeyboardRoute.Suppress,"Key-up after returning cannot leak");
+Console.WriteLine("PASS: keyboard follows pointer, held-key isolation, modifier handoff and Windows restoration");
+
+Require(DisplayPortal.CrossingCooldownMs==25,"Handoff cooldown regression");
+Require(DisplayPortal.Carry(new Point(-1920,1093),leftDisplay,Side.below)==14,"Bottom edge carries remaining motion");
+Require(DisplayPortal.Carry(new Point(-1934,500),leftDisplay,Side.left)==14,"Left edge carries remaining motion");
+Require(DisplayPortal.Carry(new Point(-99999,500),leftDisplay,Side.left)==64,"Overshoot bounded");
+Require(DisplayPortal.Carry(new Point(-1919,500),leftDisplay,Side.left)==0,"Inward movement not overshoot");
 Console.WriteLine("REMOTE_INPUT_BUFFER_TESTS_OK");

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import AppIntents
+import Defaults
 
 enum WorkspaceAccess {
     @MainActor static var unlocked: Bool {
@@ -34,6 +35,12 @@ enum WorkspaceActions {
         ]
         actions += WorkspaceMode.allCases.map { mode in
             .init(id: "mode-\(mode.rawValue)", title: "Start \(mode.title) Mode", symbol: mode.symbol, keywords: "preset workspace") { WorkspaceModeManager.shared.activate(mode) }
+        }
+        actions += WorkspaceModeProfile.load(Defaults[.workspaceModeProfiles]).map { profile in
+            .init(id: "workspace-profile-\(profile.id.uuidString)", title: "Start \(profile.name)",
+                  symbol: profile.mode.symbol, keywords: "saved profile workspace \(profile.mode.title)") {
+                WorkspaceModeManager.shared.activate(profile)
+            }
         }
         actions += NotchSettingsDestination.all.filter { $0.id != "Account" }.map { destination in
             .init(id: "settings-\(destination.id)", title: "\(destination.title) Settings", symbol: destination.symbol, keywords: destination.keywords) { SettingsWindowController.shared.showWindow(section: destination.id) }

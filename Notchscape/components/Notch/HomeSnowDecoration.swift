@@ -3,6 +3,7 @@ import SwiftUI
 
 extension Defaults.Keys {
     static let desktopSnowHomeWidgets = Key<Bool>("desktopSnowHomeWidgets", default: true)
+    static let desktopSnowHomeSnowman = Key<Bool>("desktopSnowHomeSnowman", default: false)
 }
 
 /// A static cap within the tile's existing bounds. The desktop renderer owns
@@ -13,6 +14,7 @@ struct HomeSnowDecoration: View {
     @Default(.desktopSnowSeason) private var seasonID
     @Default(.desktopSnowEnabled) private var enabled
     @Default(.desktopSnowHomeWidgets) private var homeWidgets
+    @Default(.desktopSnowHomeSnowman) private var homeSnowman
     @Default(.desktopSnowMoundHeight) private var moundHeight
     @Default(.desktopSnowMoundWidth) private var moundWidth
     @Default(.desktopSnowMoundSpacing) private var moundSpacing
@@ -23,14 +25,29 @@ struct HomeSnowDecoration: View {
     var body: some View {
         Group {
             if enabled && homeWidgets && snow.isRunning && season.isSnow {
-                HomeSnowCapShape(tileID: tileID, height: moundHeight, width: moundWidth, spacing: moundSpacing)
-                    .fill(Color(nsColor: season.bankTint).opacity(reduceTransparency ? 1 : 0.94))
-                    .overlay {
-                        if contrast == .increased {
-                            HomeSnowCapShape(tileID: tileID, height: moundHeight, width: moundWidth, spacing: moundSpacing)
-                                .stroke(Color.black.opacity(0.45), lineWidth: 0.6)
+                ZStack(alignment: .topTrailing) {
+                    HomeSnowCapShape(tileID: tileID, height: moundHeight, width: moundWidth, spacing: moundSpacing)
+                        .fill(Color(nsColor: season.bankTint).opacity(reduceTransparency ? 1 : 0.94))
+                        .overlay {
+                            if contrast == .increased {
+                                HomeSnowCapShape(tileID: tileID, height: moundHeight, width: moundWidth, spacing: moundSpacing)
+                                    .stroke(Color.black.opacity(0.45), lineWidth: 0.6)
+                            }
                         }
+
+                    if homeSnowman && tileID == "calendar" {
+                        SeasonalSnowmanDecoration(color: Color(nsColor: season.snowmanScarf))
+                            .frame(width: 24, height: 30)
+                            .overlay(alignment: .bottom) {
+                                Ellipse().fill(Color(nsColor: season.bankTint).opacity(0.95))
+                                    .frame(width: 23, height: 4)
+                                    .offset(y: 1)
+                            }
+                            // Rest the feet on the tile's snow line; the compact
+                            // drawing stays above the calendar content.
+                            .offset(x: -12, y: -29)
                     }
+                }
             }
         }
         .frame(height: 12)
@@ -40,6 +57,46 @@ struct HomeSnowDecoration: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .transaction { $0.animation = nil }
+    }
+}
+
+struct SeasonalSnowmanDecoration: View {
+    let color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let scale = min(size.width / 24, size.height / 30)
+            context.scaleBy(x: scale, y: scale)
+
+            let lower = CGRect(x: 5, y: 14, width: 14, height: 14)
+            let upper = CGRect(x: 7, y: 5, width: 10, height: 11)
+            let snowFill = Gradient(colors: [.white, Color(red: 0.82, green: 0.89, blue: 0.96)])
+            context.fill(Path(ellipseIn: lower), with: .linearGradient(snowFill,
+                startPoint: CGPoint(x: 6, y: 14), endPoint: CGPoint(x: 18, y: 27)))
+            context.fill(Path(ellipseIn: upper), with: .linearGradient(snowFill,
+                startPoint: CGPoint(x: 8, y: 5), endPoint: CGPoint(x: 17, y: 16)))
+
+            var scarf = Path()
+            scarf.move(to: CGPoint(x: 7, y: 15))
+            scarf.addQuadCurve(to: CGPoint(x: 17, y: 15), control: CGPoint(x: 12, y: 17))
+            scarf.addLine(to: CGPoint(x: 17, y: 17))
+            scarf.addQuadCurve(to: CGPoint(x: 7, y: 17), control: CGPoint(x: 12, y: 18))
+            scarf.closeSubpath()
+            context.fill(scarf, with: .color(color))
+
+            for point in [CGPoint(x: 10, y: 10), CGPoint(x: 14, y: 10), CGPoint(x: 12, y: 21)] {
+                let dot = CGRect(x: point.x - 0.7, y: point.y - 0.7, width: 1.4, height: 1.4)
+                context.fill(Path(ellipseIn: dot), with: .color(Color(red: 0.19, green: 0.22, blue: 0.27)))
+            }
+            var nose = Path()
+            nose.move(to: CGPoint(x: 12, y: 11))
+            nose.addLine(to: CGPoint(x: 17, y: 12))
+            nose.addLine(to: CGPoint(x: 12, y: 13))
+            nose.closeSubpath()
+            context.fill(nose, with: .color(Color(red: 0.98, green: 0.49, blue: 0.18)))
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 

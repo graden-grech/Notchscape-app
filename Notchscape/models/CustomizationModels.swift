@@ -550,6 +550,10 @@ enum HomeLayoutPolicy {
 }
 
 enum NotchTabLayoutPolicy {
+    static func trackWidth(available: CGFloat, count: Int) -> CGFloat {
+        min(max(0, available), 8 + CGFloat(max(1, count)) * 44)
+    }
+
     static func index(at x: Double, width: Double, count: Int) -> Int? {
         guard count > 0, width > 0, x.isFinite, width.isFinite else { return nil }
         return max(0, min(count - 1, Int(max(0, min(width, x)) / width * Double(count))))
@@ -575,8 +579,10 @@ enum SeasonalThemeSchedule {
         let m = (a + 11 * h + 22 * l) / 451
         return DateComponents(year: year, month: (h + l - 7 * m + 114) / 31, day: (h + l - 7 * m + 114) % 31 + 1)
     }
+
     static func themeName(date: Date, hemisphere: SeasonHemisphere, halloween: Bool, christmas: Bool,
-                          easter: Bool, calendar: Calendar = .current) -> String {
+                          easter: Bool, spring: Bool = false, summer: Bool = false,
+                          calendar: Calendar = .current) -> String {
         var calendar = calendar
         if calendar.identifier != .gregorian { calendar = Calendar(identifier: .gregorian) }
         let components = calendar.dateComponents([.year, .month, .day], from: date)
@@ -584,14 +590,19 @@ enum SeasonalThemeSchedule {
             let distance = calendar.dateComponents([.day], from: holiday, to: calendar.startOfDay(for: date)).day ?? Int.max
             if (-7...1).contains(distance) { return "easter" }
         }
-        return themeName(month: components.month ?? 1, day: components.day ?? 1, hemisphere: hemisphere, halloween: halloween, christmas: christmas)
+        return themeName(month: components.month ?? 1, day: components.day ?? 1, hemisphere: hemisphere,
+                         halloween: halloween, christmas: christmas, spring: spring, summer: summer)
     }
-    /// Explicit, testable schedule. Holiday themes are optional in either hemisphere.
-    static func themeName(month: Int, day: Int, hemisphere: SeasonHemisphere, halloween: Bool, christmas: Bool) -> String {
+
+    /// Spring and summer looks are opt-in to preserve the existing System fallback.
+    static func themeName(month: Int, day: Int, hemisphere: SeasonHemisphere, halloween: Bool, christmas: Bool,
+                          spring: Bool = false, summer: Bool = false) -> String {
         if halloween && month == 10 && day >= 15 { return "halloween" }
         if christmas && month == 12 && day <= 26 { return "christmas" }
         let seasonalMonth = hemisphere == .northern ? month : ((month + 5) % 12) + 1
         switch seasonalMonth {
+        case 3...5: return spring ? "springBloom" : "system"
+        case 6...8: return summer ? "summerCoast" : "system"
         case 9...11: return "autumn"
         case 12, 1, 2: return "winter"
         default: return "system"

@@ -257,6 +257,9 @@ struct CustomizationPolicyTests {
             check(NotchTabLayoutPolicy.index(at: 1000, width: 134, count: count) == count - 1, "Drag clamps after the last tab")
         }
         check(NotchTabLayoutPolicy.index(at: .nan, width: 134, count: 5) == nil, "Invalid drag coordinate rejected")
+        check(NotchTabLayoutPolicy.trackWidth(available: 300, count: 5) == 228, "five pages have room for larger targets")
+        check(NotchTabLayoutPolicy.trackWidth(available: 182, count: 5) == 182, "the switcher fits its lane beside the notch")
+        check(NotchTabLayoutPolicy.trackWidth(available: 300, count: 3) == 140, "three pages fill a compact track")
         check(NotchTabLayoutPolicy.index(at: 0, width: 0, count: 0) == nil, "No division by zero with no tabs")
         check(SeasonalThemeSchedule.easterComponents(year: 2026)?.month == 4 && SeasonalThemeSchedule.easterComponents(year: 2026)?.day == 5, "Easter 2026 follows its real date")
         check(SeasonalThemeSchedule.easterComponents(year: 2027)?.month == 3 && SeasonalThemeSchedule.easterComponents(year: 2027)?.day == 28, "Easter moves in 2027")
@@ -283,6 +286,12 @@ struct CustomizationPolicyTests {
         check(SeasonalThemeSchedule.themeName(month: 12, day: 26, hemisphere: .southern, halloween: false, christmas: true) == "christmas", "Optional Christmas in south")
         check(SeasonalThemeSchedule.themeName(month: 12, day: 27, hemisphere: .northern, halloween: false, christmas: true) == "winter", "Return to neutral winter")
         check(SeasonalThemeSchedule.themeName(month: 12, day: 20, hemisphere: .northern, halloween: false, christmas: false) == "winter", "Never opt people into Christmas")
+        check(SeasonalThemeSchedule.themeName(month: 4, day: 20, hemisphere: .northern, halloween: false, christmas: false) == "system", "Spring remains System unless opted in")
+        check(SeasonalThemeSchedule.themeName(month: 7, day: 20, hemisphere: .northern, halloween: false, christmas: false) == "system", "Summer remains System unless opted in")
+        check(SeasonalThemeSchedule.themeName(month: 4, day: 20, hemisphere: .northern, halloween: false, christmas: false, spring: true) == "springBloom", "Northern spring theme is opt-in")
+        check(SeasonalThemeSchedule.themeName(month: 7, day: 20, hemisphere: .northern, halloween: false, christmas: false, summer: true) == "summerCoast", "Northern summer theme is opt-in")
+        check(SeasonalThemeSchedule.themeName(month: 10, day: 20, hemisphere: .southern, halloween: false, christmas: false, spring: true) == "springBloom", "Southern spring follows hemisphere")
+        check(SeasonalThemeSchedule.themeName(month: 1, day: 20, hemisphere: .southern, halloween: false, christmas: false, summer: true) == "summerCoast", "Southern summer follows hemisphere")
 
         for battery in [false, true] {
             for lowPower in [false, true] {

@@ -19,7 +19,12 @@ struct DockReplacementView: View {
         !reduceMotion && !performance.suppressAnimations && !performance.lowImpact && controller.expandedWidgetID == nil
     }
     private var motion: Animation? {
-        allowsMagnification ? .easeOut(duration: 0.12) : nil
+        // Retarget the shared pointer/layout sample with velocity continuity.
+        // High damping keeps the Dock responsive without the icons bouncing
+        // through their neighbors; Reduce Motion and low-impact modes opt out.
+        allowsMagnification
+            ? .interactiveSpring(response: 0.16, dampingFraction: 0.92, blendDuration: 0.08)
+            : nil
     }
 
     var body: some View {
@@ -53,6 +58,65 @@ struct DockReplacementView: View {
             .onKeyPress(.escape) { controller.collapse(); return .handled }
     }
 }
+struct DockFolderStackView: View {
+    let title: String
+    let names: [URL]
+    let openItem: (URL) -> Void
+    let openFolder: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Label(title, systemImage: "folder.fill")
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Button("Open in Finder", systemImage: "arrow.up.forward.app", action: openFolder)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+
+            if names.isEmpty {
+                ContentUnavailableView("Folder Is Empty", systemImage: "folder")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(names, id: \.path) { url in
+                            Button {
+                                openItem(url)
+                            } label: {
+                                HStack(spacing: 9) {
+                                    Image(systemName: url.hasDirectoryPath ? "folder" : "doc")
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 18)
+                                    Text(url.lastPathComponent)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "arrow.up.forward")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Open \(url.lastPathComponent)")
+                            .accessibilityLabel("Open \(url.lastPathComponent)")
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+
 
 private struct DockReplacementHoverTarget: Equatable {
     var pointerX = 0.0
@@ -170,9 +234,14 @@ private struct DockReplacementPresentation: View, Animatable {
         .accessibilityLabel(app.title)
         .accessibilityValue((app.isPinned ? "Pinned, " : "") + (app.isRunning ? "running" : "not running"))
         .contextMenu {
-            Button("Open \(app.title)") { controller.openApp(app.id, origin: .appMenu) }
-            if app.isRunning {
-                Button("Minimized Windows…") { controller.showMinimizedWindows(app.id) }
+            if app.isFolder {
+                Button("Open Folder") { controller.openApp(app.id, origin: .appMenu) }
+                Button("Open in Finder") { controller.openFolderInFinder(app.id) }
+            } else {
+                Button("Open \(app.title)") { controller.openApp(app.id, origin: .appMenu) }
+                if app.isRunning {
+                    Button("Minimized Windows…") { controller.showMinimizedWindows(app.id) }
+                }
             }
             Divider()
             if app.isPinned {
