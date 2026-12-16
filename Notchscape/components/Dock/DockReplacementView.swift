@@ -734,18 +734,12 @@ private struct DockCalculatorKey {
 
 private struct DockReplacementSurface: ViewModifier {
     let cornerRadius: CGFloat
-    @ObservedObject private var performance = AppPerformanceManager.shared
-    @Environment(\.colorSchemeContrast) private var contrast
-    @ViewBuilder func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if performance.reduceTransparency || performance.lowImpact || contrast == .increased {
-            content.background(Color(nsColor: .windowBackgroundColor), in: shape)
-                .overlay { shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.5 : 0.12), lineWidth: contrast == .increased ? 1 : 0.5) }
-        } else if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: shape)
-        } else {
-            content.background(.regularMaterial, in: shape)
-        }
+
+    func body(content: Content) -> some View {
+        content.notchGlassSurface(
+            in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+            interactive: false, opaqueFill: Color(nsColor: .windowBackgroundColor)
+        )
     }
 }
 

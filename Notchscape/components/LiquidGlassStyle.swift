@@ -106,18 +106,10 @@ struct AgentProviderMark: View {
     }
 
     var body: some View {
-        Group {
-            if #available(macOS 26.0, *), rendering.usesNativeGlass {
-                // Keep one visible circular surface: the status color belongs to
-                // the glass itself, not a second opaque disc on top of it.
-                statusGlyph.frame(width: size, height: size)
-                    .glassEffect(.regular.tint(accent.opacity(0.55)), in: Circle())
-            } else {
-                statusGlyph.frame(width: size, height: size)
-                    .background(accent, in: Circle())
-            }
-        }
-        .accessibilityHidden(true)
+        statusGlyph.frame(width: size, height: size)
+            .notchGlassSurface(in: Circle(), tint: accent, interactive: false,
+                               tintStrength: 0.55, opaqueFill: accent)
+            .accessibilityHidden(true)
     }
 }
 
@@ -215,24 +207,33 @@ private struct ContentPanelModifier: ViewModifier {
     }
 }
 
-private struct LiquidGlassCapsuleModifier: ViewModifier {
+/// One material for custom floating controls. Native Buttons and Settings
+/// controls continue to use their system styles.
+private struct NotchGlassSurfaceModifier<Surface: InsettableShape>: ViewModifier {
     @ObservedObject private var performance = AppPerformanceManager.shared
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let tint: Color
+    let shape: Surface
+    let tint: Color?
     let interactive: Bool
+    let overArtwork: Bool
+    let tintStrength: Double
+    let opaqueFill: Color
 
     @ViewBuilder func body(content: Content) -> some View {
         let rendering = glassRenderingPolicy(performance: performance, reduceTransparency: reduceTransparency, reduceMotion: reduceMotion, increasedContrast: contrast == .increased)
         if rendering.usesOpaqueSurfaces {
-            content.background(Color(nsColor: .controlBackgroundColor), in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.primary.opacity(contrast == .increased ? 0.5 : 0.12), lineWidth: contrast == .increased ? 1 : 0.5) }
+            content.background(opaqueFill, in: shape)
+                .overlay { shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.5 : 0.18), lineWidth: contrast == .increased ? 1 : 0.5) }
         } else if #available(macOS 26.0, *), rendering.usesNativeGlass {
-            content.glassEffect(.regular.tint(tint.opacity(0.2)).interactive(interactive && rendering.allowsDecorativeMotion), in: Capsule())
+            let material: Glass = overArtwork ? .clear : .regular
+            let glass = tint.map { material.tint($0.opacity(tintStrength)) } ?? material
+            content.glassEffect(glass.interactive(interactive && rendering.allowsDecorativeMotion), in: shape)
         } else {
-            content.background(.ultraThinMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5) }
+            content.background(.regularMaterial, in: shape)
+                .background(tint?.opacity(tintStrength) ?? .clear, in: shape)
+                .overlay { shape.strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5) }
         }
     }
 }
@@ -250,7 +251,19 @@ extension View {
         modifier(ContentPanelModifier(tint: tint, cornerRadius: cornerRadius))
     }
 
-    func liquidGlassCapsule(tint: Color = .white, interactive: Bool = true) -> some View {
-        modifier(LiquidGlassCapsuleModifier(tint: tint, interactive: interactive))
+    func notchGlassSurface<Surface: InsettableShape>(
+        in shape: Surface, tint: Color? = nil, interactive: Bool = true,
+        overArtwork: Bool = false, tintStrength: Double = 0.2,
+        opaqueFill: Color = Color(nsColor: .controlBackgroundColor)
+    ) -> some View {
+        modifier(NotchGlassSurfaceModifier(shape: shape, tint: tint, interactive: interactive,
+                                           overArtwork: overArtwork, tintStrength: tintStrength,
+                                           opaqueFill: opaqueFill))
+    }
+
+    func liquidGlassCapsule(tint: Color? = nil, interactive: Bool = true,
+                            overArtwork: Bool = false, tintStrength: Double = 0.2) -> some View {
+        notchGlassSurface(in: Capsule(), tint: tint, interactive: interactive,
+                          overArtwork: overArtwork, tintStrength: tintStrength)
     }
 }

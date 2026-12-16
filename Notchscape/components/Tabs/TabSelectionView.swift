@@ -35,10 +35,7 @@ struct TabSelectionView: View {
     @Default(.showHomeAssistantTab) private var showHomeAssistantTab
     @Default(.showWallpapersTab) private var showWallpapersTab
     @Default(.appTheme) private var appTheme
-    @Default(.useCustomAccentColor) private var useCustomAccentColor
-    @Default(.customAccentColorData) private var customAccentColorData
     @Default(.homeTileTransparency) private var transparency
-    @Namespace private var selectionAnimation
     @GestureState private var dragActive = false
     @State private var dragX: CGFloat?
     private let trackHeight: CGFloat = 32
@@ -47,7 +44,7 @@ struct TabSelectionView: View {
     private var cellWidth: CGFloat { max(0, trackWidth - 2 * trackInset) / CGFloat(tabs.count) }
     private var selectedIndex: Int { tabs.firstIndex(where: { $0.view == coordinator.currentView }) ?? 0 }
     private var isLifted: Bool { dragX != nil && rendering.allowsDecorativeMotion }
-    private var glassOpacity: Double { 1 - HomeTileSurfacePolicy.boundedTransparency(transparency) }
+    private var glassVisibility: Double { 1 - HomeTileSurfacePolicy.boundedTransparency(transparency) }
     private var bubbleHeight: CGFloat { trackHeight - 2 * trackInset }
     private var selectionSpring: Animation? {
         rendering.allowsDecorativeMotion ? .snappy(duration: 0.32, extraBounce: 0.09) : nil
@@ -86,16 +83,15 @@ struct TabSelectionView: View {
     var body: some View {
         ZStack(alignment: .leading) {
             Capsule()
-                .fill(rendering.usesOpaqueSurfaces ? Color(white: 0.13) : .black.opacity(0.38))
+                .fill(rendering.usesOpaqueSurfaces ? Color(white: 0.16) : .black.opacity(0.12 * glassVisibility))
                 .overlay {
-                    Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.42 : 0.17), lineWidth: 1)
+                    Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.42 : 0.12), lineWidth: 1)
                 }
                 .allowsHitTesting(false)
             selectionBubble
                 .frame(width: cellWidth, height: bubbleHeight)
                 .scaleEffect(x: isLifted && cellWidth > 0 ? 1 + 8 / cellWidth : 1,
                              y: isLifted ? 1 + 8 / bubbleHeight : 1)
-                .shadow(color: .black.opacity(isLifted ? 0.38 : 0), radius: 5, y: 4)
                 .offset(y: isLifted ? -2 : 0)
                 .animation(selectionSpring, value: isLifted)
                 .offset(x: bubbleCenterX - cellWidth / 2)
@@ -143,28 +139,14 @@ struct TabSelectionView: View {
         }
     }
 
-    @ViewBuilder private var selectionBubble: some View {
-        if #available(macOS 26.0, *), rendering.usesNativeGlass {
-            // The dimmed track keeps the symbols readable over themed artwork.
-            GlassEffectContainer {
-                Color.clear
-                    .frame(width: cellWidth, height: bubbleHeight)
-                    .glassEffect(
-                        (isLifted ? Glass.clear : .regular).interactive(rendering.allowsDecorativeMotion),
-                        in: Capsule()
-                    )
-                    .glassEffectID("selected-notch-tab", in: selectionAnimation)
-            }
-            .opacity(isLifted ? 0.30 + 0.28 * glassOpacity : 0.38 + 0.35 * glassOpacity)
-        } else {
-            Capsule().fill(rendering.usesOpaqueSurfaces ? Color(white: 0.3) : accent.opacity(0.07 + 0.25 * glassOpacity))
-                .overlay {
-                    if rendering.usesOpaqueSurfaces { Capsule().strokeBorder(accent, lineWidth: 1.5) }
-                }
-        }
-    }
-    private var accent: Color {
-        Color(nsColor: NSColor.resolvedAccent(theme: appTheme, customEnabled: useCustomAccentColor, customData: customAccentColorData))
+    private var selectionBubble: some View {
+        Capsule()
+            .fill(.white.opacity(rendering.usesNativeGlass ? (isLifted ? 0.04 : 0.12) : 0))
+            .frame(width: cellWidth, height: bubbleHeight)
+            .liquidGlassCapsule(tint: .white, interactive: false,
+                                overArtwork: isLifted && appTheme != .system,
+                                tintStrength: isLifted ? 0.20 + 0.15 * glassVisibility : 0.38 + 0.24 * glassVisibility)
+            .environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder private func tabControl(_ tab: TabModel) -> some View {

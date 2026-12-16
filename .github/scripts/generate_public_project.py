@@ -138,7 +138,7 @@ def write_public_project(source_project, source_info, output_dir):
 
     info = plistlib.loads(source_info.read_bytes())
     require(FACE_FLAG in info, "source Info.plist is missing the Face Unlock runtime gate")
-    require(info.get("NotchAccountsEnabled") is False, "public build must keep accounts disabled")
+    check_public_features(info)
     info[FACE_FLAG] = False
     google_preview = google_preview_enabled()
     if email_preview_enabled() or google_preview:

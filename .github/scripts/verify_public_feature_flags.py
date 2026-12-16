@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep stable builds account-free and validate manual Accounts prereleases."""
+"""Validate the supported sign-in providers and update feed for each distribution channel."""
 
 import argparse
 import os
@@ -8,17 +8,30 @@ import sys
 from pathlib import Path
 
 
+STABLE_UPDATE_FEED = "https://raw.githubusercontent.com/graden-grech/Notchscape-app/main/appcast.xml"
+
+
 def check_public_features(info: dict, *, email_preview: bool = False,
                           google_preview: bool = False) -> None:
-    if (email_preview or google_preview) and info.get("NotchAccountsEnabled") is True:
-        if (info.get("NotchGoogleSignInEnabled") is not google_preview
-                or info.get("NotchMicrosoftWorkSignInEnabled") is not False):
+    if info.get("NotchAccountsEnabled") is False:
+        return
+    if info.get("NotchAccountsEnabled") is not True:
+        raise ValueError("Accounts must be explicitly enabled or disabled.")
+    if info.get("NotchMicrosoftWorkSignInEnabled") is not False:
+        raise ValueError("Public builds must disable unverified Microsoft work sign-in.")
+
+    is_preview = "SUFeedURL" not in info and (email_preview or google_preview)
+    if is_preview:
+        if info.get("NotchGoogleSignInEnabled") is not google_preview:
             raise ValueError("Accounts prerelease providers do not match the selected release channel.")
-        if info.get("SUEnableAutomaticChecks") is not False or "SUFeedURL" in info:
+        if info.get("SUEnableAutomaticChecks") is not False:
             raise ValueError("The manual-download Accounts prerelease cannot use the stable update feed.")
         return
-    if info.get("NotchAccountsEnabled") is not False:
-        raise ValueError("Stable builds must explicitly disable Accounts.")
+
+    if not isinstance(info.get("NotchGoogleSignInEnabled"), bool):
+        raise ValueError("Stable builds must explicitly choose whether to offer Google sign-in.")
+    if info.get("SUFeedURL") != STABLE_UPDATE_FEED or info.get("BNUpdateChannel") != "stable":
+        raise ValueError("Account-enabled stable builds must use the canonical signed update feed.")
 
 
 def email_preview_enabled() -> bool:

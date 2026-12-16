@@ -18,6 +18,19 @@ class PublicFeatureFlagTests(unittest.TestCase):
             with self.subTest(info=info), self.assertRaises(ValueError):
                 PUBLIC_FLAGS.check_public_features(info)
 
+    def test_stable_accounts_require_canonical_feed_and_explicit_providers(self):
+        info = dict(NotchAccountsEnabled=True, NotchGoogleSignInEnabled=True,
+                    NotchMicrosoftWorkSignInEnabled=False, BNUpdateChannel="stable",
+                    SUFeedURL=PUBLIC_FLAGS.STABLE_UPDATE_FEED)
+        PUBLIC_FLAGS.check_public_features(info)
+        PUBLIC_FLAGS.check_public_features(dict(info, NotchGoogleSignInEnabled=False))
+        for changes in ({"NotchGoogleSignInEnabled": 1},
+                        {"NotchMicrosoftWorkSignInEnabled": True},
+                        {"BNUpdateChannel": "beta"},
+                        {"SUFeedURL": "https://example.com/feed"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                PUBLIC_FLAGS.check_public_features(dict(info, **changes))
+
     def test_ci_and_signed_build_run_the_gate(self):
         for path in [".github/workflows/cicd.yml", ".github/scripts/build_custom_signed_app.sh"]:
             self.assertIn("verify_public_feature_flags.py", (ROOT / path).read_text())

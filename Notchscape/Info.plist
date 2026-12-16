@@ -19,7 +19,9 @@
 	<key>NotchFaceUnlockEnabled</key>
 	<true/>
 	<key>NotchAccountsEnabled</key>
-	<false/>
+	<true/>
+	<key>NotchGoogleSignInEnabled</key>
+	<true/>
 	<key>NotchMicrosoftWorkSignInEnabled</key>
 	<false/>
 	<key>NotchAccountDomain</key>

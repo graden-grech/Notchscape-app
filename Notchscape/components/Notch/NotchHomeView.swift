@@ -492,7 +492,7 @@ struct VolumeControlView: View {
                         }
                     }
                 )
-                .frame(width: 48, height: 8)
+                .frame(width: 48, height: 18)
                 .accessibilityLabel("Volume")
                 .accessibilityValue("\(Int(volumeSliderValue * 100)) percent")
                 .transition(.scale.combined(with: .opacity))
@@ -812,7 +812,7 @@ struct MusicSliderView: View {
                     )
                 }
             }
-            .frame(height: usesLightsaber ? 14 : 10, alignment: .center)
+            .frame(height: usesLightsaber ? 14 : 18, alignment: .center)
             .accessibilityLabel("Playback position")
             .accessibilityValue("\(timeString(from: sliderValue)) of \(timeString(from: duration))")
 
@@ -947,7 +947,9 @@ struct LightsaberSlider: View {
 
 struct CustomSlider: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var performance = AppPerformanceManager.shared
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var hovering = false
     @Binding var value: Double
     var range: ClosedRange<Double>
@@ -966,21 +968,22 @@ struct CustomSlider: View {
             let filledTrackWidth = CGFloat(progress) * width
             let trackHeight: CGFloat = dragging ? 6 : 4
             let showThumb = dragging || hovering
+            let needsOpaqueTrack = reduceTransparency || performance.reduceTransparency || contrast == .increased
+            let thumbWidth: CGFloat = 16
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(reduceTransparency ? Color.secondary.opacity(0.32) : Color.primary.opacity(0.20))
+                    .fill(needsOpaqueTrack ? Color(white: 0.4) : Color.white.opacity(0.33))
                     .frame(height: trackHeight)
                 Capsule()
                     .fill(color)
                     .frame(width: max(0, filledTrackWidth), height: trackHeight)
                 if showThumb && rangeSpan.isFinite && rangeSpan > 0 {
-                    Circle()
-                        .fill(Color(nsColor: .controlBackgroundColor))
-                        .frame(width: 12, height: 12)
-                        .overlay { Circle().strokeBorder(color.opacity(0.85), lineWidth: 1.5) }
-                        .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-                        .offset(x: min(max(filledTrackWidth - 6, 0), max(0, width - 12)))
+                    Color.clear
+                        .frame(width: thumbWidth, height: 12)
+                        .liquidGlassCapsule(tint: .white, interactive: false, tintStrength: 0.5)
+                        .environment(\.colorScheme, .dark)
+                        .offset(x: min(max(filledTrackWidth - thumbWidth / 2, 0), max(0, width - thumbWidth)))
                         .allowsHitTesting(false)
                 }
             }
@@ -1002,7 +1005,7 @@ struct CustomSlider: View {
                         lastDragged = Date()
                     }
             )
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showThumb)
+            .animation(reduceMotion || performance.suppressAnimations ? nil : .easeOut(duration: 0.12), value: showThumb)
             .focusable(rangeSpan.isFinite && rangeSpan > 0)
             .onMoveCommand { direction in
                 switch direction {
