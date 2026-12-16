@@ -127,13 +127,6 @@ struct SettingsView: View {
             startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
     }
 
-    private var detailWidth: CGFloat {
-        switch selectedTab {
-        case "Store", "Appearance", "Themes", "Wallpapers", "HomeAssistant", "Sports": 920
-        default: 780
-        }
-    }
-
     var body: some View {
         NavigationSplitView {
             List(selection: sidebarSelection) {
@@ -159,7 +152,6 @@ struct SettingsView: View {
         } detail: {
             VStack(spacing: 0) {
                 ChristmasSettingsTrim(themeID: appTheme.rawValue, accent: currentAccent)
-                    .frame(maxWidth: detailWidth)
                     .padding(.horizontal, 24)
                 Group {
                     switch selectedTab {
@@ -236,8 +228,6 @@ struct SettingsView: View {
                     }
                 }
             }
-            .frame(maxWidth: detailWidth, maxHeight: .infinity, alignment: .top)
-            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .navigationTitle(NotchSettingsDestination.all.first(where: { $0.id == selectedTab })?.title ?? "Settings")
             .toolbar {
@@ -252,6 +242,8 @@ struct SettingsView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.clear)
         }
         .navigationSplitViewStyle(.balanced)
         .searchable(text: $search, placement: .sidebar, prompt: "Search Settings")
