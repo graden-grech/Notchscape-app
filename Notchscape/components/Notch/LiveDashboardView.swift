@@ -38,6 +38,7 @@ struct LiveDashboardView: View {
     @ObservedObject private var agents = AgentStatusManager.shared
     @Default(.weatherOnLiveTab) private var weatherOnLiveTab
     @Default(.agentHistoryEnabled) private var historyEnabled
+    @Default(.agentUsageEnabled) private var usageEnabled
     @State private var showingHistory = false
 
     var body: some View {
@@ -79,19 +80,33 @@ struct LiveDashboardView: View {
         symbol: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        VStack(alignment: .leading, spacing: usageEnabled ? 8 : 12) {
+            HStack(spacing: 6) {
                 Label(title, systemImage: symbol)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                 Spacer()
+                if usageEnabled {
+                    Button {
+                        AgentUsageWindowController.shared.show()
+                    } label: {
+                        Image(systemName: "arrow.up.right")
+                            .frame(width: 16, height: 16)
+                    }
+                    .controlSize(.mini)
+                    .notchGlassButton(circular: true)
+                    .help("Open AI Usage")
+                    .accessibilityLabel("Open AI Usage")
+                }
                 Button(showingHistory ? "Current" : "History") { showingHistory.toggle() }
                     .font(.caption).controlSize(.small).notchGlassButton()
+                    .accessibilityLabel(showingHistory ? "Show current AI activity" : "Show AI activity history")
             }
             content()
             Spacer(minLength: 0)
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, usageEnabled ? 9 : 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .standardMaterialPanel(tint: .clear, cornerRadius: 14)
     }

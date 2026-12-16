@@ -131,6 +131,8 @@ enum AccountSettingsPolicy {
 
 enum AccountSettingsError: LocalizedError {
     case invalidDocument, notConfigured, signedOut, cloudNotConfigured, conflict, rejected, keychain, verifyEmail
+    case serviceDocumentRejected
+
     var errorDescription: String? {
         switch self {
         case .invalidDocument: "The saved settings are invalid or from an unsupported version. Nothing was applied."
@@ -139,6 +141,7 @@ enum AccountSettingsError: LocalizedError {
         case .cloudNotConfigured: "Cloud settings are not available in this build yet. Local settings still work."
         case .conflict: "Settings changed on another Mac. Choose which copy to keep before syncing again."
         case .rejected: "The account service could not complete this request. Please try again later."
+        case .serviceDocumentRejected: "The cloud service rejected this settings format. Your local settings are unchanged."
         case .keychain: "The session could not be saved securely in Keychain. Please try again."
         case .verifyEmail: "Verify your email, then refresh your account status before syncing. Your local settings are unchanged."
         }

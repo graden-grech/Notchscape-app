@@ -1,5 +1,55 @@
 # Optional accounts and cloud settings
 
+## Current sign-in choices (2026-12-11)
+
+The app exposes **Continue with Google**, **Sign In with Email**, and
+**Create an Account**. Google and the email/password connection each have
+an explicit Auth0 route. Apple sign-in and app-managed passkey entry points
+have been removed. The Auth0 tenant was not changed, so any existing hosted
+passkey options remain controlled by Auth0. Existing identities and saved
+credentials remain intact. Accounts are still disabled in release builds.
+
+## Live sign-in verification (2026-12-11)
+
+Signed, Mac-only build 432 passed Google sign-in with Auth0 consent, new
+email/password signup, sign-out and a separate returning email/password
+sign-in. Notchscape showed the email as verified. The test build used a
+separate Keychain namespace and disabled settings sync and automatic updates.
+The test session was signed out, and the previous account-free build 430 was
+restored and passed its HUD launch check. Release gates rejected the test build.
+
+After the sign-in tests, Auth0 saved the tenant friendly name and native OAuth
+application display name as **Notchscape**, and the settings API display name
+as **Notchscape Settings**. The client ID, callback and API audience remained
+the same. These edits change display names only. Password recovery and cloud
+sync were outside this test, and the public account hold remains in place.
+
+## Password reset and sync follow-up (2026-12-11)
+
+The owner completed an emailed password reset for the new test email account and
+signed back in with the new password. The app confirmed sign-in and verified email.
+The deployed Worker accepted an authenticated cloud read and returned no saved
+settings. It rejected the save with HTTP 400 `invalid_document`, so cloud
+save and restore are not verified. The Mac sends three seasonal Boolean
+preferences that the Worker did not accept. The local Worker now accepts
+`seasonalEaster`, `seasonalSpring`, and `seasonalSummer`, and the authenticated
+Worker regression saves and reads a document containing all three. Deploy that
+change and verify a fresh save and restore from the signed app before release.
+Auth0 still shows development keys for Google and the built-in email provider.
+The Mac-only test session was signed out. The public account flag remains off
+and onboarding still offers **Continue Without an Account** when accounts are enabled.
+
+On December 14, the seasonal validator fix passed all nine Worker tests and
+was deployed as Worker version `0c23bcc9-be2e-4664-bc40-99209e713793`.
+Cloudflare lists it as the active version, and the hosted settings endpoint
+still rejects requests without a session with HTTP 401. A separate macOS
+preview signed in with the email/password test account. It found no cloud copy,
+saved the preview’s Christmas theme, and was relaunched with its local theme
+changed to System. Restore Cloud Settings then restored Christmas from the
+hosted Worker. The installed app’s preferences were outside the preview’s
+preference domain. The account-enabled onboarding preview also proceeded to
+the walkthrough when Continue Without an Account was selected.
+
 ## Release hold (2026-10-17)
 
 The owner requested account-free use and asked not to publish account features
@@ -61,8 +111,7 @@ do not describe the feature as collecting no personal information at all.
 ## Public configuration
 
 `Notchscape/Info.plist` contains the tenant domain, native application's public
-client ID, API audience, HTTPS settings endpoint and the Apple-connection readiness
-flag. These are identifiers, not secrets. Credentials are stored by Auth0's
+client ID, API audience, HTTPS settings endpoint and the account availability flag. These are identifiers, not secrets. Credentials are stored by Auth0's
 CredentialsManager in macOS Keychain, namespaced to this client and tenant.
 Do not add a client secret to the Mac app, this repository, or GitHub Actions.
 
@@ -77,7 +126,7 @@ their Apple Account or deleting their cloud settings.
 
 ## Auth0 setup requirements
 
-- Native application: **NotSoboringNotch** (no client authentication/secret).
+- Native application: **Notchscape** (no client authentication/secret).
 - Callback/logout URL:
   `theboringteam.boringnotch://dev-f31y4vcdyhkcfqf0.us.auth0.com/macos/theboringteam.boringnotch/callback`.
 - Database connection: email/password; no required username; brute-force protection.
@@ -93,11 +142,6 @@ their Apple Account or deleting their cloud settings.
 - Deploy `services/accounts/auth0/post-login.js` as a Login/Post Login Action and
   add it to the tenant Login trigger. The Worker fails closed if its verified-email
   claim is missing. After verifying email, sign in again to obtain a fresh claim.
-- Sign in with Apple needs the owner's Apple Developer Services ID, verified
-  return URL, key and connection configuration in Auth0. Keep
-  `NotchAppleSignInEnabled` false until that configuration and a real login pass.
-  Do **not** change the installed app's signing identity/bundle ID to improvise
-  this setup: follow `HUD_RELEASE_CHECKS.md`.
 - Complete production email sender/branding, recovery, account-linking and owner
   MFA tests before public rollout. Never auto-link identities by matching emails;
   linking different login methods must prove control of both accounts.
@@ -162,10 +206,54 @@ The configured D1 database and Worker are exclusively for this feature. Do not
 reset or delete a database to test an update. Unit tests use an in-memory SQLite
 adapter and locally generated test signing keys, not customer accounts.
 
-Before public rollout verify actual signup/email verification, password reset,
-passkey enrollment/recovery, Sign in with Apple, token expiry/refresh, sign-out,
-account switching and two-Mac conflict behavior. A successful compile or passing
-local fixtures alone does not establish any of these live flows.
+Before public rollout verify the supported Google and email/password routes,
+email verification and password reset, token renewal, sign-out, account
+switching, and a real settings save and restore. Verify the guest route with
+accounts enabled. Apple sign-in and app-managed passkeys are outside the current
+release scope. Test conflict handling with two Macs when available.
+
+## Google Accounts prerelease verification
+
+The Notchscape-owned Google OAuth client is configured in Auth0. An isolated
+macOS preview signed in with an allowlisted Google test user. The hosted
+Worker saved the Christmas theme, the preview switched locally to System,
+and Restore Cloud Settings reapplied Christmas. Sign-out and Continue Without
+an Account also passed with Google enabled.
+
+Google's OAuth audience is still Testing. The Audience page disables Publish
+app until the app's branding configuration is complete. Before publishing a
+Google-enabled download, supply Notchscape's public application, privacy and
+terms links, complete any verification Google requests, and confirm the
+production audience. The email-only prerelease remains available separately.
+
+## Microsoft work accounts
+
+The Mac client has a separate Microsoft work sign-in route. Keep
+`NotchMicrosoftWorkSignInEnabled` off until the enterprise connection is
+configured and end-to-end testing passes. The route expects an Auth0
+Microsoft Entra enterprise connection named `notchscape-microsoft-work`
+and an Auth0 subject with the `waad` provider prefix. Microsoft personal
+accounts use a different provider and do not match this route.
+
+The manual email prerelease is a separate release channel. Its build and
+archive gates require Google and Microsoft work sign-in to be disabled and
+reject any installed update feed. The stable release continues to require
+Accounts to be disabled. Rehearse upgrades with disposable preferences and
+keep the stable Sparkle feed untouched.
+
+Register the OAuth application under an authorized, app-owned Entra tenant.
+For work accounts across organizations, choose accounts in any organizational
+directory and use Auth0's organizational-account configuration. The web
+callback is the Auth0 tenant's `/login/callback`. Keep the Entra secret in
+Auth0 and enable the connection only for the Notchscape native client.
+Request sign-in permissions only. Each organization controls whether its
+users can consent to third-party applications.
+
+Use the work account to test sign-in from a browser with both personal and
+work Microsoft sessions, then verify email status and run a hosted save and
+restore. Keep the existing verified-email requirement and subject-based
+settings isolation. A Microsoft sign-in with the same email as another
+provider does not automatically link accounts.
 
 ## Local preview verification (2026-10-15)
 
@@ -223,7 +311,7 @@ new GitHub release, updater-path test or GitHub CI run is implied by this previe
   migrate owner logins, delete accounts or change company settings without the
   appropriate specific authorization.
 
-### Passkey fallback in the local preview
+### Historical passkey fallback in the local preview
 
 The owner deferred email-based password recovery in favor of a saved passkey.
 The installed preview now offers **Sign In with a Passkey** as its primary

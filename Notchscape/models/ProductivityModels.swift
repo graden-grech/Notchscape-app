@@ -260,26 +260,61 @@ struct AgentUsageReading: Equatable, Identifiable {
     var tokens: Int?
     var date: Date
     var source: String
+    var secondaryRemainingPercent: Double?
+    var secondaryResetsAt: Date?
+    var primaryWindowMinutes: Int?
+    var secondaryWindowMinutes: Int?
+    var remainingTokens: Int?
 
     static func decode(_ object: [String: Any], provider: String, now: Date, source: String) -> Self? {
         let usage = object["usage"] as? [String: Any] ?? object
-        let limits = usage["rate_limits"] as? [String: Any] ?? [:]
-        let primary = limits["primary"] as? [String: Any] ?? [:]
+        let limits = (usage["rate_limits"] ?? usage["rateLimits"]) as? [String: Any] ?? [:]
+        let fiveHour = limits["five_hour"] as? [String: Any]
+        let sevenDay = limits["seven_day"] as? [String: Any]
+        let primary = (limits["primary"] as? [String: Any]) ?? fiveHour ?? [:]
+        let secondary = (limits["secondary"] as? [String: Any]) ?? sevenDay ?? [:]
+
         func number(_ value: Any?) -> Double? {
             guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite else { return nil }
             return n.doubleValue
         }
-        let remaining = number(usage["remaining_percent"]) ?? number(primary["used_percent"]).map { 100 - $0 }
-        let reset = number(usage["resets_at"]) ?? number(primary["resets_at"])
+        func remaining(_ window: [String: Any], reported: Any? = nil) -> Double? {
+            let used = number(window["used_percent"] ?? window["used_percentage"] ?? window["usedPercent"])
+            let value = number(reported ?? window["remaining_percent"]) ?? used.map { 100 - $0 }
+            return value.flatMap { (0...100).contains($0) ? $0 : nil }
+        }
+        func reset(_ value: Any?) -> Date? {
+            guard let seconds = number(value),
+                  seconds > now.timeIntervalSince1970,
+                  seconds < now.addingTimeInterval(31 * 86_400).timeIntervalSince1970 else { return nil }
+            return Date(timeIntervalSince1970: seconds)
+        }
+        func duration(_ window: [String: Any], known: Int?) -> Int? {
+            if let known { return known }
+            guard let minutes = number(window["window_minutes"] ?? window["window_mins"]
+                                       ?? window["window_duration_mins"] ?? window["windowDurationMins"]),
+                  (1...44_640).contains(minutes), minutes.rounded() == minutes else { return nil }
+            return Int(minutes)
+        }
+
+        let primaryRemaining = remaining(primary, reported: usage["remaining_percent"])
+        let secondaryRemaining = remaining(secondary)
         let info = usage["info"] as? [String: Any] ?? [:]
         let total = info["total_token_usage"] as? [String: Any] ?? [:]
         let tokenValue = number(usage["total_tokens"]) ?? number(total["total_tokens"])
-        let validRemaining = remaining.flatMap { (0...100).contains($0) ? $0 : nil }
         let validTokens = tokenValue.flatMap { $0 >= 0 && $0 < Double(Int.max) ? Int($0) : nil }
-        guard validRemaining != nil || validTokens != nil else { return nil }
-        return .init(provider: provider, remainingPercent: validRemaining,
-                     resetsAt: reset.flatMap { $0 > now.timeIntervalSince1970 && $0 < now.addingTimeInterval(31 * 86400).timeIntervalSince1970 ? Date(timeIntervalSince1970: $0) : nil },
-                     tokens: validTokens, date: now, source: source)
+        let remainingTokens = number(usage["remaining_tokens"] ?? usage["remainingTokens"]).flatMap {
+            $0 >= 0 && $0 < Double(Int.max) && $0.rounded() == $0 ? Int($0) : nil
+        }
+        guard primaryRemaining != nil || secondaryRemaining != nil || validTokens != nil || remainingTokens != nil else { return nil }
+        return .init(provider: provider, remainingPercent: primaryRemaining,
+                     resetsAt: reset(usage["resets_at"] ?? primary["resets_at"] ?? primary["resetsAt"]),
+                     tokens: validTokens, date: now, source: source,
+                     secondaryRemainingPercent: secondaryRemaining,
+                     secondaryResetsAt: reset(secondary["resets_at"] ?? secondary["resetsAt"]),
+                     primaryWindowMinutes: duration(primary, known: fiveHour == nil ? nil : 300),
+                     secondaryWindowMinutes: duration(secondary, known: sevenDay == nil ? nil : 10_080),
+                     remainingTokens: remainingTokens)
     }
 }
 

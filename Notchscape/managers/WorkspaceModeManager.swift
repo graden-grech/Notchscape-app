@@ -56,6 +56,8 @@ final class WorkspaceModeManager: NSObject, ObservableObject {
             WebcamManager.shared.stopSession()
             NotchToolsWindowController.shared.close()
             WorkspaceToolsWindowController.shared.close()
+            ShelfWindowController.shared.close()
+            AgentUsageWindowController.shared.close()
             HomeAssistantWindowController.shared.close()
             CommandPaletteController.shared.close()
             PinnedScratchpadController.shared.close()

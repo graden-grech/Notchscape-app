@@ -9,6 +9,35 @@ import Security
 /// The complete header is authenticated as AES-GCM associated data.
 enum PrivateFileEncryption {
     static let maximumFileBytes = 64 * 1024 * 1024
+    static let maximumBatchFiles = 20
+    static let fileExtension = "notchlock"
+
+    static func suggestedOutputName(for source: URL, encrypting: Bool) -> String {
+        if encrypting { return source.lastPathComponent + "." + fileExtension }
+        let original = source.pathExtension.lowercased() == fileExtension ? source.deletingPathExtension() : source
+        let suffix = original.pathExtension
+        let name = original.deletingPathExtension().lastPathComponent + " (Decrypted)"
+        return suffix.isEmpty ? name : name + "." + suffix
+    }
+
+    static func batchDestinations(for sources: [URL], in folder: URL, encrypting: Bool) -> [URL] {
+        var reserved = Set<String>()
+        return sources.map { source in
+            let suggested = folder.appendingPathComponent(suggestedOutputName(for: source, encrypting: encrypting))
+            let primary = encrypting ? suggested.deletingPathExtension() : suggested
+            let base = primary.deletingPathExtension().lastPathComponent
+            let suffix = [primary.pathExtension, encrypting ? fileExtension : ""]
+                .filter { !$0.isEmpty }.joined(separator: ".")
+            var output = suggested
+            var copy = 2
+            while !reserved.insert(output.lastPathComponent.precomposedStringWithCanonicalMapping.lowercased()).inserted {
+                let name = base + " (" + String(copy) + ")"
+                output = folder.appendingPathComponent(suffix.isEmpty ? name : name + "." + suffix)
+                copy += 1
+            }
+            return output
+        }
+    }
 
     private static let magic = Data("NTSENC01".utf8)
     private static let saltBytes = 16

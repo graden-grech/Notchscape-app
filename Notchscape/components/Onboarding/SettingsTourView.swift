@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Defaults
 
 /// Replay has its own standard window, so a theme or import sheet in Settings
 /// never competes with the tour for the same presentation slot.
@@ -39,6 +40,7 @@ final class SettingsTourWindowController: NSWindowController {
 /// requests: each optional Open Settings action goes to the real settings page.
 struct SettingsTourView: View {
     @ObservedObject private var performance = AppPerformanceManager.shared
+    @Default(.privacyProtectionEnabled) private var privacyProtectionEnabled
     @State private var progress = SettingsTourProgress()
     let onFinish: () -> Void
     let onSkip: () -> Void
@@ -111,12 +113,14 @@ struct SettingsTourView: View {
     }
 
     private func topicCard(_ topic: SettingsTourTopic, destination: NotchSettingsDestination) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let target = destination.id == "PrivacyProtection" && !privacyProtectionEnabled ? "Store" : destination.id
+        let title = target == destination.id ? "Open \(destination.title) Settings" : "Browse Add-ons"
+        return VStack(alignment: .leading, spacing: 8) {
             Label(destination.title, systemImage: destination.symbol).font(.headline)
             Text(topic.summary).font(.callout).foregroundStyle(.primary)
             Text(topic.suggestion).font(.caption).foregroundStyle(.secondary)
-            Button("Open \(destination.title) Settings", systemImage: "arrow.up.forward") {
-                onOpenSection(destination.id)
+            Button(title, systemImage: "arrow.up.forward") {
+                onOpenSection(target)
             }
             .buttonStyle(.link).font(.callout)
             .accessibilityHint("Leaves the tour and opens this settings page")

@@ -6,8 +6,12 @@ final class FakeBridgeTransport: ScreenBridgeTransport {
     var onMessage: (([String: Any]) -> Void)?
     var onClose: ((String) -> Void)?
     var connections = 0, disconnects = 0
+    var lastConnection: (host: String, code: String)?
     var sent: [[String:Any]] = []
-    func connect(host: String, code: String) { connections += 1 }
+    func connect(host: String, code: String) {
+        connections += 1
+        lastConnection = (host, code)
+    }
     func disconnect() { disconnects += 1 }
     func send(_ message: [String: Any]) { sent.append(message) }
 }
@@ -164,7 +168,72 @@ final class FakeBridgeInput: ScreenBridgeInputRouting {
         bridge.returnLocal(notify:false)
         print("PASS: bounded edge momentum, rapid move accumulation and click-position consistency")
     }
+    @MainActor static func testFastRoundTripRejectsStaleOwnership() {
+        let bounds=CGRect(x:0,y:0,width:1600,height:900)
+        var sent:[[String:Any]]=[],shows=0
+        let bridge=SBInputBridge(warpCursor:{_ in},hideCursor:{true},showCursor:{shows+=1},postEvent:{_ in})
+        bridge.displays=[SBDisplayInfo(id:"test",name:"Test",bounds:bounds,primary:true)]
+        bridge.displayID="test";bridge.connected=true;bridge.send={sent.append($0)}
+        func crossToWindows() {
+            Thread.sleep(forTimeInterval:0.04)
+            let event=CGEvent(mouseEventSource:nil,mouseType:.mouseMoved,mouseCursorPosition:CGPoint(x:1598,y:450),mouseButton:.left)!
+            event.setIntegerValueField(.mouseEventDeltaX,value:5);event.setIntegerValueField(.mouseEventDeltaY,value:0)
+            _=bridge.handle(.mouseMoved,event)
+        }
+        crossToWindows()
+        guard let first=sent.last,first["type"] as? String=="enter",let firstSession=(first["sessionEpoch"] as? NSNumber)?.int64Value else { preconditionFailure("First portal crossing did not create a pointer session") }
+        bridge.receive(["type":"return","ownerEpoch":1,"sessionEpoch":firstSession,"position":0.5,"edge":"right"])
+        precondition(!bridge.remote && shows==1,"A matching peer return must restore local ownership")
+        crossToWindows()
+        guard let second=sent.last,second["type"] as? String=="enter",let secondSession=(second["sessionEpoch"] as? NSNumber)?.int64Value else { preconditionFailure("Immediate reverse crossing did not start a new pointer session") }
+        precondition(firstSession != secondSession,"Each crossing must have a distinct session epoch")
+        bridge.receive(["type":"release","ownerEpoch":2,"sessionEpoch":firstSession])
+        precondition(bridge.remote && shows==1,"A delayed release from the previous session must not reveal the Mac cursor")
+        bridge.receive(["type":"return","ownerEpoch":1,"sessionEpoch":secondSession,"position":0.5,"edge":"right"])
+        precondition(bridge.remote,"A duplicate old owner epoch must not override the current session")
+        bridge.returnLocal(notify:false)
+        print("PASS: rapid round-trip ignores previous-session release and duplicate ownership epochs")
+    }
+    @MainActor static func testConnectOnLaunch() {
+        let domain = "Notchscape.ScreenBridge.launch.tests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let address = "192.0.2.1"
+        defaults.set(address, forKey: "screenBridgeHost")
+        defaults.set(address, forKey: "screenBridgeTrustedHost")
+
+        for (enabled, unlocked, permissions, keyExists, sameHost, competingApp) in [
+            (true, true, true, true, true, false),
+            (false, true, true, true, true, false),
+            (true, false, true, true, true, false),
+            (true, true, false, true, true, false),
+            (true, true, true, false, true, false),
+            (true, true, true, true, false, false),
+            (true, true, true, true, true, true)
+        ] {
+            defaults.set(enabled, forKey: "screenBridgeConnectOnLaunch")
+            defaults.set(sameHost ? address : "192.0.2.2", forKey: "screenBridgeHost")
+            let transport = FakeBridgeTransport()
+            let bridge = ScreenBridgeManager(link: transport, input: FakeBridgeInput(), defaults: defaults,
+                isLocked: { !unlocked }, canCapture: { permissions }, otherClientRunning: { competingApp },
+                trustedCredentialLookup: { keyExists && $0 == address ? "test-session-key" : nil })
+            precondition(transport.connections == 0)
+            bridge.connectAtLaunchIfEnabled()
+            let expected = enabled && unlocked && permissions && keyExists && sameHost && !competingApp
+            precondition(transport.connections == (expected ? 1 : 0))
+            if expected {
+                precondition(transport.lastConnection?.host == address)
+                precondition(transport.lastConnection?.code == "trusted:test-session-key")
+            }
+            bridge.disconnect()
+            bridge.connectAtLaunchIfEnabled()
+            precondition(transport.connections == (expected ? 1 : 0))
+        }
+        print("PASS: launch connection requires explicit opt-in, trusted pairing, permissions and an unlocked session")
+    }
+
     @MainActor static func main() {
+        testConnectOnLaunch()
         let key = SymmetricKey(data: Data(repeating: 0x5A, count: 32))
         let bytes = Data([0xFF, 0xD8, 0xFF, 0xD9])
         let record = try! SBVideoFrame.seal(bytes, sequence: 1, key: key)!
@@ -206,6 +275,7 @@ final class FakeBridgeInput: ScreenBridgeInputRouting {
         precondition(scroll.convert(x:0,y:0,continuous:true).dy==0)
         print("PASS: high resolution wheel conversion, fractional accumulation and discrete detents")
         testSmoothCrossing()
+        testFastRoundTripRejectsStaleOwnership()
         testKeyboardFollowsPointer()
         testPhysicalMacTakeover()
         for address in ["192.0.2.1", "example.local", "100.64.0.2", "::1"] {

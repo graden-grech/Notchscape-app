@@ -1,14 +1,56 @@
-# Expanded feature implementation
+# Feature implementation tracker
 
-Scope approved: 21 October 2026. Updated 23 October. All 30 research candidates
-have been addressed below, but **addressed does not mean all implemented or fully
-tested**. Version **2.9.0 (289)** integrates this feature batch with the published
-2.8.5 AI chat-title fix. The older release/download and feed entries are retained.
+## Current release: Notchscape 2.9.9 (build 418)
+
+Published 9 December 2026: [Notchscape 2.9.9 — Home Dashboard](https://github.com/graden-grech/Notchscape-app/releases/tag/v2.9.9).
+The release includes the Home Assistant dashboard and theme backdrops, workspace
+profiles and Presentation Mode shortcut, Dock Workspace Quick Launch, Finder
+image conversion, and passphrase-protected encrypted file copies. The release
+notes are the authoritative list of included features.
+
+### Verified for this release
+
+- The signed 2.9.9/build 418 update was installed through Sparkle and relaunched.
+  The HUD was checked after relaunch, Restart HUD, and closing Settings.
+- The user confirmed local Home Assistant discovery returned 598 entities over
+  a private HTTP endpoint on builds 414/415. That confirms entity retrieval from
+  that server; remote failover and physical device commands remain unverified.
+- The latest hosted macOS build workflow for the release feed commit completed
+  successfully ([workflow run](https://github.com/graden-grech/Notchscape-app/actions/runs/48325065996)).
+  This does not verify Windows hardware or every Home Assistant integration path.
+
+### Not verified or not included
+
+- ScreenBridge's real Windows dual-monitor presentation, reverse input and
+  keyboard/mouse behavior still need testing on the paired Windows computer.
+- Remote Home Assistant failover through Nabu Casa or Tailscale and live device
+  commands have not been tested.
+- Face Unlock is excluded from the public archive. Its local development helper
+  is not a generally distributable customer feature.
+- The published macOS app is signed with Apple Development but is not notarized.
+
+### Current local-only work
+
+The working tree has follow-up changes for encrypted file copies and Dock
+Workspace Quick Launch. They are not part of published 2.9.9 and should not be
+described as released until their tests, signed install, and release checks pass.
+
+The historical 2.9.0 feature-batch notes below are retained for context. Their
+build numbers, test results, preserved-setting snapshots, and pending checks
+describe that earlier work only; they are not current release verification.
+
+## Historical: expanded feature batch (October 2026)
+
+Scope approved: 21 October 2026. Updated 23 October. The 30 research candidates
+were addressed in that feature batch, but **addressed did not mean all implemented
+or fully tested**. Version **2.9.0 (289)** integrated that batch with the published
+2.8.5 AI chat-title fix. This is a historical snapshot, not the current release.
+The older release/download and feed entries were retained.
 Accounts remain disabled. The detailed table distinguishes implemented features,
 completed isolated tests, and hardware/live checks that remain unverified; this
 is not a claim of Apple certification or universal production readiness.
 
-| # | Feature | Current status |
+| # | Feature | Status recorded in the 2.9.0-era snapshot |
 | --- | --- | --- |
 | 1 | Shared action registry / command palette | Implemented; installed search→Capture/Settings/Windows and app-local ⇧⌘K after cold launch passed. Native Tools menu added; no default global shortcut stolen from other apps. |
 | 2 | Local calculator, units and dates | Implemented; policy checks and installed `2*(3+4)=14` passed. No shell/eval/network currency guessing. |
@@ -49,7 +91,7 @@ schedule remains unchanged; new themes can be chosen manually. The broader
 Hello/anniversary/focus-flourish/day-night/favorite/scheduled-theme ideas remain
 roadmap items, not hidden implemented features.
 
-## Verification and remaining work
+## Historical verification notes for the 2.9.0 feature batch
 
 - Local signed Release entry point passed branding, app/helper designated
   requirement, bundle/team and Sparkle trust-key gates. Installed path unchanged.
@@ -81,7 +123,7 @@ roadmap items, not hidden implemented features.
   warnings remain. No Apple certification, notarization, complete production
   readiness or all-30-feature completion is claimed.
 
-## Entry points
+## Entry points recorded for the 2.9.0 feature batch
 
 - App-local ⇧⌘K → Commands; native Tools menu / menu-bar extra.
 - Workspace Tools → calculator, snippets, Quicklinks, clocks, countdown,

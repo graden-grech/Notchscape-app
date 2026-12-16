@@ -11,7 +11,7 @@ struct SettingsTourPolicyTests {
         check(SettingsTourChapter.allCases.count == 6, "Related settings fit six short chapters")
         let publicTopics = SettingsTourChapter.allCases.flatMap { $0.topics() }
         let allTopics = SettingsTourChapter.allCases.flatMap { $0.topics(accountsEnabled: true) }
-        check(publicTopics.count == 23 && allTopics.count == 24, "Add-ons and Dock are explained while the account page stays conditional")
+        check(publicTopics.count == 24 && allTopics.count == 25, "Privacy & Protection is explained while the account page stays conditional")
         check(Set(publicTopics.map(\.sectionID)).count == publicTopics.count, "Each settings destination is explained once")
         check(publicTopics.contains(where: { $0.sectionID == "FaceUnlock" }), "Optional face setup has its own privacy explanation")
         check(!publicTopics.contains(where: { $0.sectionID == "Account" }), "Disabled accounts are not advertised")

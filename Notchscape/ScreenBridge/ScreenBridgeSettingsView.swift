@@ -61,6 +61,8 @@ struct ScreenBridgeSettingsView: View {
                 Text("Keep up to four authenticated Windows PCs connected. Switch the active PC here; only the active PC shares input, files, clipboard and audio. All disconnect when the Mac locks or sleeps.")
             }
             Section {
+                Toggle("Connect when Notchscape opens", isOn: Binding(
+                    get: { bridge.connectOnLaunch }, set: bridge.setConnectOnLaunch))
                 Toggle("Reconnect after network interruption",isOn:Binding(get:{bridge.automaticReconnect},set:bridge.setAutomaticReconnect))
                 Toggle("Play Windows speaker audio on Mac",isOn:Binding(get:{bridge.receiveWindowsAudio},set:bridge.setReceiveWindowsAudio))
                 if !bridge.audioStatus.isEmpty {Text(bridge.audioStatus).foregroundStyle(.secondary)}
@@ -68,6 +70,11 @@ struct ScreenBridgeSettingsView: View {
                 Toggle("Show Mac battery in Windows tray",isOn:Binding(get:{bridge.shareMacBattery},set:bridge.setShareMacBattery))
                 Toggle("Share clipboard text and small PNG images",isOn:Binding(get:{bridge.clipboardSharing},set:bridge.setClipboardSharing))
                 Toggle("Show connection activity beside the notch",isOn:Binding(get:{bridge.showConnectionActivity},set:bridge.setShowConnectionActivity))
+                LabeledContent("Windows clipboard", value: bridge.peerClipboard ? "Enabled" : "Off")
+            } header: { Text("Connection and Sharing") } footer: {
+                Text("Launch connection uses your saved pairing and requires an unlocked Mac. Reconnection stops after a manual disconnect, lock or sleep. Clipboard sharing requires both computers to allow it and supports text up to 8 KB and PNG images up to 45 KB. Apps that do not mark their clipboard contents as sensitive may share them.")
+            }
+            Section {
                 Toggle("Allow file transfers",isOn:Binding(get:{bridge.fileSharing},set:bridge.setFileSharing))
                 Button("Send File…") { bridge.chooseFile() }
                     .disabled(!bridge.connected || !bridge.fileSharing || !bridge.peerFiles)
@@ -100,13 +107,17 @@ struct ScreenBridgeSettingsView: View {
                     HStack {Button("Save…"){bridge.saveReceivedFile()};Button("Discard",role:.destructive){bridge.discardReceivedFile()}}
                 }
                 if !bridge.transferStatus.isEmpty {Text(bridge.transferStatus).foregroundStyle(.secondary)}
-                LabeledContent("Windows clipboard",value:bridge.peerClipboard ? "Enabled" : "Off")
-                if !bridge.windowsMetrics.isEmpty { LabeledContent("Windows performance",value:bridge.windowsMetrics) }
-                if !bridge.windowsNetwork.isEmpty { LabeledContent("Windows network",value:bridge.windowsNetwork) }
-                if !bridge.windowsGPU.isEmpty { LabeledContent("Windows GPU",value:bridge.windowsGPU) }
-                if !bridge.windowsTemperature.isEmpty { LabeledContent("Windows temperatures",value:bridge.windowsTemperature) }
-            } header: { Text("Connected Features") } footer: {
-                Text("Clipboard text up to 8 KB and PNG images up to 45 KB are shared only while both computers allow it. Sensitive clipboard markers are respected, but not all applications mark secrets. File transfers up to 2 MB require both computers to enable them; received files must be saved manually. Reconnection stops after a manual disconnect, lock or sleep.")
+            } header: { Text("File Transfers") } footer: {
+                Text("Both computers must allow file transfers. Files can be up to 2 MB. Save received files manually.")
+            }
+            if !bridge.windowsMetrics.isEmpty || !bridge.windowsNetwork.isEmpty
+                || !bridge.windowsGPU.isEmpty || !bridge.windowsTemperature.isEmpty {
+                Section("Windows Status") {
+                    if !bridge.windowsMetrics.isEmpty { LabeledContent("Performance", value: bridge.windowsMetrics) }
+                    if !bridge.windowsNetwork.isEmpty { LabeledContent("Network", value: bridge.windowsNetwork) }
+                    if !bridge.windowsGPU.isEmpty { LabeledContent("GPU", value: bridge.windowsGPU) }
+                    if !bridge.windowsTemperature.isEmpty { LabeledContent("Temperatures", value: bridge.windowsTemperature) }
+                }
             }
             Section {
                 Toggle("Mirror new Windows notifications",isOn:Binding(get:{bridge.notificationsEnabled},set:bridge.setNotificationsEnabled))

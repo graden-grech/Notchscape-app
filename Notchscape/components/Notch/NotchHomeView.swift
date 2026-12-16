@@ -136,6 +136,8 @@ struct AlbumArtView: View {
         ZStack(alignment: .bottomTrailing) {
             if Defaults[.lightingEffect] && !performance.lowImpact {
                 albumArtBackground
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             albumArtButton
         }
@@ -167,11 +169,15 @@ struct AlbumArtView: View {
                     albumArtImage
                     appIconOverlay
                 }
+                .accessibilityHidden(true)
             }
             .buttonStyle(PlainButtonStyle())
+            .accessibilityLabel("Open music app")
             .scaleEffect(musicManager.isPlaying ? 1 : 0.85)
             
             albumArtDarkOverlay
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
@@ -941,6 +947,8 @@ struct LightsaberSlider: View {
 
 struct CustomSlider: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var hovering = false
     @Binding var value: Double
     var range: ClosedRange<Double>
     var color: Color = .white
@@ -952,31 +960,38 @@ struct CustomSlider: View {
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
-            let height = CGFloat(dragging ? 9 : 5)
             let rangeSpan = range.upperBound - range.lowerBound
-
-            let progress = rangeSpan == .zero ? 0 : (value - range.lowerBound) / rangeSpan
-            let filledTrackWidth = min(max(progress, 0), 1) * width
+            let progress = rangeSpan.isFinite && rangeSpan > 0 && value.isFinite
+                ? min(max((value - range.lowerBound) / rangeSpan, 0), 1) : 0
+            let filledTrackWidth = CGFloat(progress) * width
+            let trackHeight: CGFloat = dragging ? 6 : 4
+            let showThumb = dragging || hovering
 
             ZStack(alignment: .leading) {
-                Rectangle()
-                    .fill(.gray.opacity(0.3))
-                    .frame(height: height)
-
-                Rectangle()
+                Capsule()
+                    .fill(reduceTransparency ? Color.secondary.opacity(0.32) : Color.primary.opacity(0.20))
+                    .frame(height: trackHeight)
+                Capsule()
                     .fill(color)
-                    .frame(width: filledTrackWidth, height: height)
+                    .frame(width: max(0, filledTrackWidth), height: trackHeight)
+                if showThumb && rangeSpan.isFinite && rangeSpan > 0 {
+                    Circle()
+                        .fill(Color(nsColor: .controlBackgroundColor))
+                        .frame(width: 12, height: 12)
+                        .overlay { Circle().strokeBorder(color.opacity(0.85), lineWidth: 1.5) }
+                        .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
+                        .offset(x: min(max(filledTrackWidth - 6, 0), max(0, width - 12)))
+                        .allowsHitTesting(false)
+                }
             }
-            .cornerRadius(height / 2)
-            .frame(height: 10)
+            .frame(height: 18)
             .contentShape(Rectangle())
+            .onHover { hovering = $0 }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { gesture in
                         guard width.isFinite, width > 0, rangeSpan.isFinite, rangeSpan > 0 else { return }
-                        withAnimation(reduceMotion ? nil : .default) {
-                            dragging = true
-                        }
+                        dragging = true
                         let newValue = range.lowerBound + Double(gesture.location.x / width) * rangeSpan
                         value = min(max(newValue, range.lowerBound), range.upperBound)
                         onDragChange?(value)
@@ -987,7 +1002,7 @@ struct CustomSlider: View {
                         lastDragged = Date()
                     }
             )
-            .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7), value: dragging)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showThumb)
             .focusable(rangeSpan.isFinite && rangeSpan > 0)
             .onMoveCommand { direction in
                 switch direction {

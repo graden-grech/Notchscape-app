@@ -46,6 +46,16 @@ barrier.Enqueue(session, Message(new { type = "button", button = 0, down = true 
 barrier.Enqueue(session, Message(new { type = "move", dx = 2, dy = 2 }), out _);
 Require(barrier.Count == 3, "Non-move event did not split move segments");
 
+var pointerSessions=new RemoteInputBuffer<object>();
+pointerSessions.Enqueue(session,Message(new {type="move",dx=2,dy=0,sessionEpoch=101L}),out _);
+pointerSessions.Enqueue(session,Message(new {type="move",dx=3,dy=0,sessionEpoch=101L}),out _);
+pointerSessions.Enqueue(session,Message(new {type="move",dx=4,dy=0,sessionEpoch=102L}),out _);
+Require(pointerSessions.TryDequeue(out var firstSessionMove,out _) && firstSessionMove is {SessionEpoch:101} && firstSessionMove.Dx==5,
+    "Moves from the current session were not coalesced with their session epoch");
+Require(pointerSessions.TryDequeue(out var secondSessionMove,out _) && secondSessionMove is {SessionEpoch:102} && secondSessionMove.Dx==4,
+    "A fast crossing coalesced pointer motion across session boundaries");
+Require(!pointerSessions.TryDequeue(out _,out _),"Unexpected move remained after session-boundary test");
+
 var bounded = new RemoteInputBuffer<object>(256);
 RemoteEnqueueResult overflowResult = RemoteEnqueueResult.Queued;
 for (var index = 0; index < 257; index++)

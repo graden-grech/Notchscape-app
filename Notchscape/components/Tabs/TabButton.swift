@@ -13,12 +13,13 @@ struct TabButton: View {
     let selected: Bool
     let onClick: () -> Void
     var width: CGFloat = 30
+    var height: CGFloat = 28
     
     var body: some View {
         Button(action: onClick) {
             Image(systemName: icon)
-                .frame(width: width, height: 26)
-                .contentShape(Capsule())
+                .frame(width: width, height: height)
+                .contentShape(Rectangle())
         }
         .help(label)
         .accessibilityLabel(label)

@@ -1,5 +1,6 @@
 import AppKit
 import Defaults
+import KeyboardShortcuts
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -90,6 +91,10 @@ struct DockWorkspaceSettings: View {
                 Button("Open Workspace", systemImage: "dock.rectangle") { manager.show() }
                     .notchGlassButton(prominent: true)
                     .disabled(!enabled)
+                KeyboardShortcuts.Recorder("Quick Launch Wheel", name: .dockWorkspaceQuickLaunch)
+                    .disabled(!enabled)
+                Text("Assign a shortcut to open the Quick Launch wheel. It opens with Dock Workspace and is unavailable while your Mac is locked or in Presentation mode.")
+                    .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Dock Workspace") }
 
             Section("Pinned Apps & Folders") {
@@ -170,7 +175,6 @@ struct DockWorkspacePanelView: View {
     @Default(.customAccentColorData) private var customAccentColorData
     @State private var draggedPin: UUID?
     @State private var draggedWidget: DockWorkspaceWidget?
-    @State private var quickLaunchPresented = false
     private var contentWidth: CGFloat { max(0, panelWidth - 36) }
     private var widgetColumns: Int {
         DockWorkspacePolicy.columnCount(contentWidth: contentWidth, minimumItemWidth: 220, maximumColumns: 2)
@@ -195,7 +199,7 @@ struct DockWorkspacePanelView: View {
                 Spacer(minLength: 0)
                 NotchGlassControlGroup {
                     HStack(spacing: 8) {
-                        Button { quickLaunchPresented.toggle() } label: {
+                        Button { manager.quickLaunchPresented.toggle() } label: {
                             Image(systemName: "circle.grid.3x3.fill").font(.system(size: 13, weight: .medium)).frame(width: 16, height: 16)
                         }.notchGlassButton(circular: true).frame(width: 30, height: 30)
                             .help("Quick Launch Wheel").accessibilityLabel("Quick Launch Wheel")
@@ -252,8 +256,8 @@ struct DockWorkspacePanelView: View {
             } else { shape.fill(.regularMaterial) }
         }
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .popover(isPresented: $quickLaunchPresented, arrowEdge: .top) {
-            DockQuickLaunchWheel(manager: manager, onLaunch: { quickLaunchPresented = false })
+        .popover(isPresented: $manager.quickLaunchPresented, arrowEdge: .top) {
+            DockQuickLaunchWheel(manager: manager, onLaunch: { manager.quickLaunchPresented = false })
                 .frame(width: 352, height: 376)
                 .padding(12)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))

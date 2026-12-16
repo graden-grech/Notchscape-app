@@ -219,7 +219,7 @@ class NotchscapeViewModel: NSObject, ObservableObject {
     }
 
     func open() {
-        self.notchSize = getOpenNotchSize()
+        self.notchSize = getOpenNotchSize(for: coordinator.currentView)
         self.notchState = .open
         
         // Force music information update when notch is opened
@@ -228,7 +228,7 @@ class NotchscapeViewModel: NSObject, ObservableObject {
 
     func refreshOpenNotchSize() {
         guard notchState == .open else { return }
-        notchSize = getOpenNotchSize()
+        notchSize = getOpenNotchSize(for: coordinator.currentView)
     }
 
     func close() {

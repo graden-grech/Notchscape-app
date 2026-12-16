@@ -25,6 +25,8 @@ enum WorkspaceActions {
         var actions: [WorkspaceAction] = [
             .init(id: "tools", title: "Open Tools", symbol: "square.grid.2x2", keywords: "clipboard notes devices utilities") { NotchToolsWindowController.shared.show(.utilities) },
             .init(id: "workspace", title: "Open Workspace Tools", symbol: "command", keywords: "calculator snippets quicklinks stopwatch focus keep awake") { WorkspaceToolsWindowController.shared.show() },
+            .init(id: "shelf", title: "Open Shelf Window", symbol: "tray", keywords: "files links drag drop") { ShelfWindowController.shared.show() },
+            .init(id: "ai-usage", title: "Open AI Usage", symbol: "chart.donut", keywords: "codex claude limits quota reset") { AgentUsageWindowController.shared.show() },
             .init(id: "wallpapers", title: "Open Wallpaper Library", symbol: "photo", keywords: "background themes space") { NotchWallpaperWindowController.shared.show() },
             .init(id: "scratchpad", title: "Open Pinned Scratchpad", symbol: "pin", keywords: "notes floating window") { PinnedScratchpadController.shared.show() },
             .init(id: "capture", title: "Open Capture Studio", symbol: "viewfinder", keywords: "markup redact crop library record trim video audio gif") { CaptureStudioController.shared.show() },
@@ -42,7 +44,9 @@ enum WorkspaceActions {
                 WorkspaceModeManager.shared.activate(profile)
             }
         }
-        actions += NotchSettingsDestination.all.filter { $0.id != "Account" }.map { destination in
+        actions += NotchSettingsDestination.all.filter {
+            $0.id != "Account" && ($0.id != "PrivacyProtection" || Defaults[.privacyProtectionEnabled])
+        }.map { destination in
             .init(id: "settings-\(destination.id)", title: "\(destination.title) Settings", symbol: destination.symbol, keywords: destination.keywords) { SettingsWindowController.shared.showWindow(section: destination.id) }
         }
         return actions

@@ -59,7 +59,7 @@ jobs:
           -o "$RUNNER_TEMP/customization-policy-tests"
         "$RUNNER_TEMP/customization-policy-tests"
     - name: Check workflow and release helpers
-      run: python3 -m unittest discover -s .github/scripts/tests -v
+      run: PYTHONPATH=.github/scripts python3 -m unittest discover -s .github/scripts/tests -v
     - name: Check native Dock tile and signing policies
       run: |
         set -euo pipefail

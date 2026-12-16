@@ -5,7 +5,7 @@
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
 <ApplicationManifest>app.manifest</ApplicationManifest>
 <ApplicationIcon>ScreenBridge.ico</ApplicationIcon>
-<AssemblyName>ScreenBridge</AssemblyName><Version>0.1.10</Version>
+<AssemblyName>ScreenBridge</AssemblyName><Version>0.1.12</Version><Product>Notchscape Computer Connect</Product><Description>Notchscape Computer Connect for Windows</Description>
 </PropertyGroup>
 <ItemGroup>
 <EmbeddedResource Include="logo-128.png" />

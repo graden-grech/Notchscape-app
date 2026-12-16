@@ -56,6 +56,7 @@ struct ContentView: View {
 
     @Default(.weatherEnabled) private var weatherEnabled
     @Default(.weatherOnLiveTab) private var weatherOnLiveTab
+    @Default(.agentUsageEnabled) private var agentUsageEnabled
     @Default(.liveActivitiesEnabled) private var liveActivitiesEnabled
     @Default(.musicActivityOverride) private var musicActivityOverride
     @Default(.agentStatusEnabled) private var agentStatusEnabled
@@ -326,6 +327,10 @@ struct ContentView: View {
     }
 
     var body: some View {
+        // Render the selected page and its frame together. The view model's
+        // size can still update separately for pointer routing.
+        let expandedSize = getOpenNotchSize(for: coordinator.currentView)
+        let isOpen = vm.notchState == .open
         // Calculate scale based on gesture progress only
         let gestureScale: CGFloat = {
             guard gestureProgress != 0 else { return 1.0 }
@@ -345,28 +350,30 @@ struct ContentView: View {
                         : cornerRadiusInsets.closed.bottom
                     )
                     .padding([.horizontal, .bottom], vm.notchState == .open ? 12 : 0)
+                    .padding(
+                        .bottom,
+                        vm.effectiveClosedNotchHeight == 0 ? 10 : 0
+                    )
+
+                mainLayout
+                    .frame(
+                        width: isOpen ? expandedSize.width : nil,
+                        height: isOpen ? expandedSize.height : nil,
+                        alignment: isOpen || !sportsUsesPhysicalNotchLayout ? .top : .center
+                    )
                     .background {
                         ZStack(alignment: .top) {
                             sportsUsesFloatingIsland ? Color.clear : Color.black
                             if appTheme.hasHomeScene {
                                 ExpandedMenuThemeBackground(theme: appTheme, vaderArtwork: starWarsVaderArtwork,
-                                    size: getOpenNotchSize(), isExpanded: vm.notchState == .open,
+                                    size: expandedSize,
+                                    isExpanded: isOpen,
                                     isHome: coordinator.currentView == .home)
                             }
                         }
+                        .padding(.bottom, vm.notchState == .closed && vm.effectiveClosedNotchHeight == 0 ? 10 : 0)
                         .allowsHitTesting(false)
                     }
-                    .padding(
-                        .bottom,
-                        vm.effectiveClosedNotchHeight == 0 ? 10 : 0
-                    )
-                
-                mainLayout
-                    .frame(
-                        width: vm.notchState == .open ? vm.notchSize.width : nil,
-                        height: vm.notchState == .open ? vm.notchSize.height : nil,
-                        alignment: sportsUsesPhysicalNotchLayout && !(vm.notchState == .open && (coordinator.currentView == .computerConnect || coordinator.currentView == .homeAssistant)) ? .center : .top
-                    )
                     // Apply the mask after the final frame. Flexible Home/Live
                     // content can otherwise grow beyond the earlier mask and
                     // expose a rectangular outer edge.
@@ -394,7 +401,7 @@ struct ContentView: View {
                             ? .black.opacity(0.7) : .clear,
                         radius: Defaults[.cornerRadiusScaling] ? 6 : 4
                     )
-                    .animation(surfaceMotion, value: SurfaceState(open: vm.notchState == .open, size: vm.notchSize))
+                    .animation(surfaceMotion, value: SurfaceState(open: isOpen, size: isOpen ? expandedSize : vm.notchSize))
                     .animation(settleMotion, value: vm.menuBarRevealed)
                     .conditionalModifier(usesNotchlessIslandPresentation) { view in
                         view.contentShape(
@@ -414,8 +421,9 @@ struct ContentView: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Notch menu")
-                    .accessibilityAction(named: "Open menu") {
-                        doOpen()
+                    .accessibilityAction(named: Text(vm.notchState == .open ? "Close menu" : "Open menu")) {
+                        if vm.notchState == .open { vm.close() }
+                        else { doOpen() }
                     }
                     .onHover { hovering in
                         handleHover(hovering)
@@ -544,6 +552,8 @@ struct ContentView: View {
         .onChange(of: sportsActivitiesEnabled) { _, _ in
             sportsManager.configurationChanged()
         }
+        .onChange(of: coordinator.currentView) { _, _ in vm.refreshOpenNotchSize() }
+        .onChange(of: agentUsageEnabled) { _, _ in vm.refreshOpenNotchSize() }
         .onChange(of: weatherOnLiveTab) { _, _ in vm.refreshOpenNotchSize() }
         .onChange(of: appTheme) { _, _ in vm.refreshOpenNotchSize() }
         .onChange(of: hiddenHomeWidgets) { _, _ in vm.refreshOpenNotchSize() }
@@ -793,6 +803,7 @@ struct ContentView: View {
                         .transition(.opacity)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .animation(motionEnabled ? .easeInOut(duration: 0.18) : nil, value: coordinator.currentView)
                 .transaction {
                     if modes.active?.hidesPrivateContent == true {

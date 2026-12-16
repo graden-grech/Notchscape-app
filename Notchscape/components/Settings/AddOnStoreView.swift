@@ -7,10 +7,11 @@ struct AddOnStoreView: View {
     @State private var category = AddOnCategory.features
     @State private var search = ""
     @State private var selectedItem: AddOnCatalogueItem?
+    @Default(.privacyProtectionEnabled) private var privacyProtectionEnabled
     var openSettings: (String) -> Void = { SettingsWindowController.shared.showWindow(section: $0) }
 
     private var items: [AddOnCatalogueItem] {
-        AddOnCatalog.items(in: category, matching: search)
+        AddOnCatalog.items(in: category, matching: search, privacyProtectionEnabled: privacyProtectionEnabled)
             .filter { $0.id != "face" || FaceUnlockManager.featureEnabled }
     }
     private var featured: AddOnCatalogueItem? {
@@ -23,14 +24,13 @@ struct AddOnStoreView: View {
         catalogContent
         .navigationTitle("Add-ons")
         .sheet(item: $selectedItem) { item in
-            AddOnDetailSheet(item: item, openSettings: openSettings)
+            AddOnDetailSheet(item: item, openSettings: openAddOnSettings)
         }
     }
 
     private var catalogContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                header
                 browseControls
                 if let featured { featuredCard(featured) }
                 availabilityNote
@@ -46,16 +46,6 @@ struct AddOnStoreView: View {
             .padding(24)
             .frame(maxWidth: 960, alignment: .leading)
             .frame(maxWidth: .infinity)
-        }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Make room for what you love.").font(.title.bold())
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Choose the features and collections that feel at home on your Mac.")
-                .font(.body).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -92,8 +82,7 @@ struct AddOnStoreView: View {
             HStack(alignment: .top, spacing: 12) {
                 AddOnArtwork(item: item, large: true)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("NEW IN THIS PREVIEW").font(.caption2.weight(.semibold)).tracking(0.7).foregroundStyle(Color.accentColor)
-                    Text("Your own little workspace.").font(.title2.bold())
+                    Text(item.title).font(.title2.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
                     Text(item.description).font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -104,15 +93,14 @@ struct AddOnStoreView: View {
                 HStack(spacing: 14) { featurePills }
                 VStack(alignment: .leading, spacing: 7) { featurePills }
             }
-            NotchGlassControlGroup {
-                HStack(spacing: 10) {
-                    if let destination = item.settingsID {
-                        Button("Set Up Dock…") { openSettings(destination) }
-                            .notchGlassButton(prominent: true)
-                    }
-                    Button("See Details") { selectedItem = item }
-                        .notchGlassButton()
+            HStack(spacing: 10) {
+                if let destination = item.settingsID {
+                    Button("Set Up Dock…") { openSettings(destination) }
+                        .buttonStyle(.borderedProminent)
                 }
+                Button("Details") { selectedItem = item }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Details for \(item.title)")
             }
             Text("Optional and off by default. Your macOS Dock stays as it is.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -134,11 +122,21 @@ struct AddOnStoreView: View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "info.circle").foregroundStyle(.secondary).accessibilityHidden(true)
             Text(category == .installed
-                 ? "Included features are shown below. No separately downloaded add-on packs are installed in this preview."
+                 ? "Bundled features and optional add-ons you’ve added are shown below."
                  : "Features marked Included are already in this app preview. Separate downloads are still being prepared.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func openAddOnSettings(_ destination: String) {
+        if destination == "PrivacyProtection" { privacyProtectionEnabled = true }
+        openSettings(destination)
+    }
+
+    private func cardActionTitle(_ item: AddOnCatalogueItem) -> String {
+        if item.availability == .includedOptional && !privacyProtectionEnabled { return "Add" }
+        return item.id == "home-assistant" ? "Set Up…" : "Settings…"
     }
 
     private var emptyState: some View {
@@ -146,7 +144,7 @@ struct AddOnStoreView: View {
             Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
             Text("No matching add-ons").font(.headline)
             Text("Try a feature name or a different category.").font(.callout).foregroundStyle(.secondary)
-            Button("Clear Search") { search = "" }.notchGlassButton()
+            Button("Clear Search") { search = "" }.buttonStyle(.bordered)
         }.frame(maxWidth: .infinity).padding(.vertical, 32)
     }
 
@@ -172,17 +170,16 @@ struct AddOnStoreView: View {
             Text(item.description).font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            NotchGlassControlGroup {
-                HStack(spacing: 8) {
-                    Button("Details") { selectedItem = item }
-                        .notchGlassButton()
-                        .accessibilityLabel("Details for \(item.title)")
-                    Spacer(minLength: 0)
-                    if let destination = item.settingsID {
-                        Button(item.id == "home-assistant" ? "Set Up…" : "Settings…") { openSettings(destination) }
-                            .notchGlassButton()
-                            .accessibilityLabel("Open \(item.title) settings")
-                    }
+            HStack(spacing: 8) {
+                Button("Details") { selectedItem = item }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Details for \(item.title)")
+                Spacer(minLength: 0)
+                if let destination = item.settingsID {
+                    Button(cardActionTitle(item)) { openAddOnSettings(destination) }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel(item.availability == .includedOptional && !privacyProtectionEnabled
+                                            ? "Add \(item.title)" : "Open \(item.title) settings")
                 }
             }
         }
@@ -199,6 +196,7 @@ private struct AddOnDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var snow = DesktopSnowManager.shared
     @Default(.desktopSnowEnabled) private var snowEnabled
+    @Default(.privacyProtectionEnabled) private var privacyProtectionEnabled
 
     var body: some View {
         VStack(spacing: 0) {
@@ -255,7 +253,7 @@ private struct AddOnDetailSheet: View {
                     HStack(spacing: 10) {
                         Button("Done") { dismiss() }.notchGlassButton()
                         if let destination = item.settingsID {
-                            Button("Open Settings…") {
+                            Button(item.availability == .includedOptional && !privacyProtectionEnabled ? "Add" : "Open Settings…") {
                                 dismiss()
                                 openSettings(destination)
                             }
@@ -300,15 +298,17 @@ private struct AddOnDetailSheet: View {
 
 private struct AddOnStatus: View {
     let item: AddOnCatalogueItem
+    @Default(.privacyProtectionEnabled) private var privacyProtectionEnabled
     private var symbol: String {
         switch item.availability {
         case .includedPreview: "checkmark.circle"
+        case .includedOptional: privacyProtectionEnabled ? "checkmark.circle" : "plus.circle"
         case .notPublished: "clock"
         case .localPreviewOnly: "macbook"
         }
     }
     var body: some View {
-        Label(item.status, systemImage: symbol)
+        Label(item.availability == .includedOptional && privacyProtectionEnabled ? "Added" : item.status, systemImage: symbol)
             .font(.caption)
             .foregroundStyle(item.availability == .localPreviewOnly ? Color.orange : Color.secondary)
             .fixedSize(horizontal: false, vertical: true)

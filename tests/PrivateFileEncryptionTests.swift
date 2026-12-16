@@ -33,6 +33,17 @@ import Foundation
         try fixture.write(to: source)
 
         check(PrivateFileEncryption.maximumFileBytes == 64 * 1024 * 1024, "input size is bounded")
+        let batchSources = [
+            root.appendingPathComponent("a/report.pdf"),
+            root.appendingPathComponent("b/REPORT.pdf"),
+            root.appendingPathComponent("c/report.pdf")
+        ]
+        let batchTargets = PrivateFileEncryption.batchDestinations(for: batchSources, in: root, encrypting: true)
+        check(batchTargets.map(\.lastPathComponent) ==
+              ["report.pdf.notchlock", "REPORT (2).pdf.notchlock", "report (3).pdf.notchlock"],
+              "batch output names are unique on case-insensitive volumes")
+        check(PrivateFileEncryption.suggestedOutputName(for: batchTargets[1], encrypting: false) ==
+              "REPORT (2) (Decrypted).pdf", "batch decryption keeps the original file extension")
         try PrivateFileEncryption.encrypt(source: source, destination: ciphertext, passphrase: "synthetic-passphrase")
         let preservedOriginal = try Data(contentsOf: source)
         let encryptedBytes = try Data(contentsOf: ciphertext)

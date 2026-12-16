@@ -25,8 +25,8 @@ extension NSImage {
                 return
             }
             
-            let width = cgImage.width
-            let height = cgImage.height
+            let width = min(cgImage.width, 32)
+            let height = min(cgImage.height, 32)
             let totalPixels = width * height
             
             guard let context = CGContext(data: nil,
@@ -35,7 +35,8 @@ extension NSImage {
                                           bitsPerComponent: 8,
                                           bytesPerRow: width * 4,
                                           space: CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                                          bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue |
+                                              CGImageAlphaInfo.premultipliedLast.rawValue) else {
                 DispatchQueue.main.async {
                     completion(nil)
                 }
@@ -51,23 +52,27 @@ extension NSImage {
                 return
             }
             
-            let pointer = data.bindMemory(to: UInt32.self, capacity: totalPixels)
-            
-            var totalRed: UInt64 = 0
-            var totalGreen: UInt64 = 0
-            var totalBlue: UInt64 = 0
-            
-            for i in 0..<totalPixels {
-                let color = pointer[i]
-                totalRed += UInt64(color & 0xFF)
-                totalGreen += UInt64((color >> 8) & 0xFF)
-                totalBlue += UInt64((color >> 16) & 0xFF)
+            let pixels = data.bindMemory(to: UInt8.self, capacity: totalPixels * 4)
+            var totalRed: Int = 0
+            var totalGreen: Int = 0
+            var totalBlue: Int = 0
+            var totalAlpha: Int = 0
+
+            for offset in stride(from: 0, to: totalPixels * 4, by: 4) {
+                totalRed += Int(pixels[offset])
+                totalGreen += Int(pixels[offset + 1])
+                totalBlue += Int(pixels[offset + 2])
+                totalAlpha += Int(pixels[offset + 3])
             }
-            
-            let averageRed = CGFloat(totalRed) / CGFloat(totalPixels) / 255.0
-            let averageGreen = CGFloat(totalGreen) / CGFloat(totalPixels) / 255.0
-            let averageBlue = CGFloat(totalBlue) / CGFloat(totalPixels) / 255.0
-            
+            guard totalAlpha > 0 else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+
+            let averageRed = CGFloat(totalRed) / CGFloat(totalAlpha)
+            let averageGreen = CGFloat(totalGreen) / CGFloat(totalAlpha)
+            let averageBlue = CGFloat(totalBlue) / CGFloat(totalAlpha)
+
             let minBrightness: CGFloat = 0.5
             let isNearBlack = averageRed < 0.03 && averageGreen < 0.03 && averageBlue < 0.03
             

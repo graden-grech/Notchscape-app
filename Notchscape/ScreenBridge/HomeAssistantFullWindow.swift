@@ -39,6 +39,8 @@ struct HomeAssistantFullWindow: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 640, minHeight: 460)
+        // Keep content and semantic materials readable over photo backdrops.
+        // A dark appearance is scoped to this themed window only.
         .environment(\.colorScheme, backdrop == nil ? colorScheme : .dark)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Home Assistant workspace")
@@ -71,12 +73,7 @@ struct HomeAssistantFullWindow: View {
             .accessibilityHidden(true)
         } else {
             Rectangle()
-                .fill(.background)
-                .overlay {
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .opacity(0.72)
-                }
+                .fill(Color(nsColor: .windowBackgroundColor))
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

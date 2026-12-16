@@ -19,6 +19,7 @@ struct Config: Equatable {
 }
 
 struct WheelPicker: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var vm: NotchscapeViewModel
     @Binding var selectedDate: Date
     @State private var scrollPosition: Int?
@@ -49,7 +50,9 @@ struct WheelPicker: View {
                             dateButton(date: date, isSelected: isSelected, id: index, cellWidth: cellWidth) {
                                 selectedDate = date
                                 byClick = true
-                                withAnimation { scrollPosition = index }
+                                withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                                    scrollPosition = index
+                                }
                                 if Defaults[.enableHaptics] { haptics.toggle() }
                             }
                         }
@@ -71,7 +74,9 @@ struct WheelPicker: View {
                 let targetIndex = indexForDate(newValue)
                 if scrollPosition != targetIndex {
                     byClick = true
-                    withAnimation { scrollPosition = targetIndex }
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                        scrollPosition = targetIndex
+                    }
                 }
             }
         }

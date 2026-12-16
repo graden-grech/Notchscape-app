@@ -5,6 +5,7 @@ Never executes the helper, authenticates a user, or contacts a Keychain item.
 The development profile stays in Xcode/private build outputs, never this repo.
 """
 import argparse
+from verify_public_feature_flags import check_public_features, email_preview_enabled, google_preview_enabled
 import datetime as dt
 import hashlib
 import json
@@ -306,8 +307,8 @@ def validate_public_bundle_contents(app, info):
     app = pathlib.Path(app)
     require(info.get("NotchFaceUnlockEnabled") is False,
             "public build must explicitly disable Face Unlock")
-    require(info.get("NotchAccountsEnabled") is False,
-            "accounts are on release hold and must remain disabled")
+    check_public_features(info, email_preview=email_preview_enabled(),
+                               google_preview=google_preview_enabled())
     require(not any(path.suffix in (".provisionprofile", ".mobileprovision") for path in app.rglob("*")),
             "public app must not contain a provisioning profile")
     require(not any(path.name == "FaceModels" for path in app.rglob("FaceModels")),

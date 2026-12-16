@@ -1,5 +1,6 @@
 export const booleans = new Set([
   'appIconFollowsTheme', 'automaticSeasonalThemes', 'seasonalHalloween', 'seasonalChristmas',
+  'seasonalEaster', 'seasonalSpring', 'seasonalSummer',
   'weatherOnLiveTab', 'tileShowLabels', 'playerColorTinting', 'useMusicVisualizer',
   'showShuffleAndRepeat', 'coloredSpectrogram', 'showBatteryIndicator', 'showBatteryPercentage',
   'showPowerStatusIcons', 'hideBatteryWhenAbsent', 'hideCompletedReminders',

@@ -22,20 +22,22 @@ struct SettingsView: View {
         nonmutating set { navigation.select(newValue) }
     }
     @State private var search = ""
+    @Default(.privacyProtectionEnabled) private var privacyProtectionEnabled
     private var isSearching: Bool { !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var destinations: [NotchSettingsDestination] {
         NotchSettingsDestination.destinations(matching: search, accountsEnabled: AccountFeaturePolicy.enabled)
             .filter { $0.id != "FaceUnlock" || FaceUnlockManager.featureEnabled }
+            .filter { $0.id != "PrivacyProtection" || privacyProtectionEnabled }
     }
     private static let sidebarGroups: [(title: String, ids: [String])] = [
-        ("Workspace", ["General", "Modes", "Activities", "Media", "Calendar", "Tools"]),
+        ("Workspace", ["General", "Modes", "PrivacyProtection", "Activities", "Media", "Calendar", "Tools"]),
         ("Personalization", ["Appearance", "Wallpapers", "Dock", "Store"]),
-        ("Connections", ["ScreenBridge", "HomeAssistant", "Account"]),
+        ("Connections", ["ScreenBridge", "HomeAssistant"]),
         ("System", ["System", "FaceUnlock", "Advanced", "About"])
     ]
 
     private var groupedDestinations: [(offset: Int, title: String, items: [NotchSettingsDestination])] {
-        let available = destinations
+        let available = destinations.filter { $0.id != "Account" }
         var groups = Self.sidebarGroups.enumerated().compactMap { offset, group -> (Int, String, [NotchSettingsDestination])? in
             let items = group.ids.compactMap { id in available.first { $0.id == id } }
             return items.isEmpty ? nil : (offset, group.title, items)
@@ -53,6 +55,29 @@ struct SettingsView: View {
                                     breadcrumb: isSearching ? destination.parentTitle : nil)
             }
         }
+    }
+
+    private var accountSidebarHeader: some View {
+        NavigationLink(value: "Account") {
+            HStack(spacing: 11) {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(currentAccent.gradient, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Account").font(.headline)
+                    Text("Sign-in and settings sync")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Account")
+        .accessibilityHint("Open sign-in and settings sync")
     }
 
     private var sidebarSelection: Binding<String> {
@@ -102,12 +127,22 @@ struct SettingsView: View {
             startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
     }
 
+    private var detailWidth: CGFloat {
+        switch selectedTab {
+        case "Store", "Appearance", "Themes", "Wallpapers", "HomeAssistant", "Sports": 920
+        default: 780
+        }
+    }
+
     var body: some View {
         NavigationSplitView {
             List(selection: sidebarSelection) {
                 if isSearching {
                     sidebarRows(destinations)
                 } else {
+                    if AccountFeaturePolicy.enabled {
+                        Section { accountSidebarHeader }
+                    }
                     ForEach(groupedDestinations, id: \.offset) { group in
                         Section(group.title) { sidebarRows(group.items) }
                     }
@@ -118,97 +153,105 @@ struct SettingsView: View {
                     ContentUnavailableView.search(text: search)
                 }
             }
-            .listStyle(SidebarListStyle())
+            .listStyle(.sidebar)
             .tint(currentAccent)
-            .navigationSplitViewColumnWidth(min: 210, ideal: 220, max: 250)
+            .navigationSplitViewColumnWidth(min: 210, ideal: 232, max: 290)
         } detail: {
             VStack(spacing: 0) {
                 ChristmasSettingsTrim(themeID: appTheme.rawValue, accent: currentAccent)
+                    .frame(maxWidth: detailWidth)
                     .padding(.horizontal, 24)
                 Group {
-                switch selectedTab {
-                case "General":
-                    GeneralSettings()
-                case "Store":
-                    AddOnStoreView()
-                case "Dock":
-                    DockWorkspaceSettings()
-                case "Modes":
-                    WorkspaceModesSettings()
-                case "Account":
-                    if AccountFeaturePolicy.enabled {
-                        AccountSettingsView()
-                    } else {
+                    switch selectedTab {
+                    case "General":
+                        GeneralSettings()
+                    case "Store":
+                        AddOnStoreView()
+                    case "Dock":
+                        DockWorkspaceSettings()
+                    case "Modes":
+                        WorkspaceModesSettings()
+                    case "PrivacyProtection":
+                        PrivacyProtectionSettings()
+                    case "Account":
+                        if AccountFeaturePolicy.enabled {
+                            AccountSettingsView()
+                        } else {
+                            GeneralSettings()
+                        }
+                    case "Appearance":
+                        AppearanceOverview()
+                    case "Themes":
+                        Appearance(page: .themes)
+                    case "HomeLayout":
+                        Appearance(page: .home)
+                    case "AppIcon":
+                        Appearance(page: .icon)
+                    case "Effects":
+                        Appearance(page: .effects)
+                    case "DesktopWeather":
+                        Form { DesktopSnowSettings() }
+                    case "MediaAppearance":
+                        Appearance(page: .media)
+                    case "Media":
+                        Media()
+                    case "Calendar":
+                        CalendarSettings()
+                    case "HomeAssistant":
+                        HomeAssistantSettingsView()
+                    case "ScreenBridge":
+                        ScreenBridgeSettingsView()
+                    case "Tools":
+                        ProductivitySettings()
+                    case "Wallpapers":
+                        WallpaperSettings()
+                    case "Agents":
+                        AgentSettings()
+                    case "Weather":
+                        WeatherSettings()
+                    case "Sports":
+                        SportsSettings()
+                    case "Activities":
+                        ActivitySettings()
+                    case "System":
+                        SystemSettings()
+                    case "HUD":
+                        HUD()
+                    case "Battery":
+                        Charge()
+                    case "Shelf":
+                        Shelf()
+                    case "Shortcuts":
+                        Shortcuts()
+                    case "Extensions":
+                        GeneralSettings()
+                    case "Advanced":
+                        Advanced()
+                    case "FaceUnlock":
+                        FaceUnlockSettingsView(embedded: true)
+                    case "About":
+                        About(updaterController: updaterController)
+                    default:
                         GeneralSettings()
                     }
-                case "Appearance":
-                    AppearanceOverview()
-                case "Themes":
-                    Appearance(page: .themes)
-                case "HomeLayout":
-                    Appearance(page: .home)
-                case "AppIcon":
-                    Appearance(page: .icon)
-                case "Effects":
-                    Appearance(page: .effects)
-                case "DesktopWeather":
-                    Form { DesktopSnowSettings() }
-                case "MediaAppearance":
-                    Appearance(page: .media)
-                case "Media":
-                    Media()
-                case "Calendar":
-                    CalendarSettings()
-                case "HomeAssistant":
-                    HomeAssistantSettingsView()
-                case "ScreenBridge":
-                    ScreenBridgeSettingsView()
-                case "Tools":
-                    ProductivitySettings()
-                case "Wallpapers":
-                    WallpaperSettings()
-                case "Agents":
-                    AgentSettings()
-                case "Weather":
-                    WeatherSettings()
-                case "Sports":
-                    SportsSettings()
-                case "Activities":
-                    ActivitySettings()
-                case "System":
-                    SystemSettings()
-                case "HUD":
-                    HUD()
-                case "Battery":
-                    Charge()
-                case "Shelf":
-                    Shelf()
-                case "Shortcuts":
-                    Shortcuts()
-                case "Extensions":
-                    GeneralSettings()
-                case "Advanced":
-                    Advanced()
-                case "FaceUnlock":
-                    FaceUnlockSettingsView(embedded: true)
-                case "About":
-                    About(updaterController: updaterController)
-                default:
-                    GeneralSettings()
-                }
                 }
             }
+            .frame(maxWidth: detailWidth, maxHeight: .infinity, alignment: .top)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .navigationTitle(NotchSettingsDestination.all.first(where: { $0.id == selectedTab })?.title ?? "Settings")
             .toolbar {
                 if let parent = activeParent {
                     ToolbarItem(placement: .navigation) {
-                        Button { selectedTab = parent.id } label: { Label(parent.title, systemImage: "chevron.backward") }
+                        Button { selectedTab = parent.id } label: {
+                            Label(parent.title, systemImage: "chevron.backward")
+                                .labelStyle(.iconOnly)
+                        }
+                        .help("Back to \(parent.title)")
+                        .accessibilityLabel("Back to \(parent.title)")
                     }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .scrollContentBackground(.hidden)
-            .background(Color.clear)
         }
         .navigationSplitViewStyle(.balanced)
         .searchable(text: $search, placement: .sidebar, prompt: "Search Settings")
@@ -219,6 +262,9 @@ struct SettingsView: View {
         .background(ThemeSettingsBackground(accent: currentAccent, isThemed: appTheme != .system))
         .accentColor(currentAccent)
         .tint(currentAccent)
+        .onChange(of: privacyProtectionEnabled) { _, enabled in
+            if !enabled && selectedTab == "PrivacyProtection" { selectedTab = "Store" }
+        }
         .onReceive(navigation.$selection.dropFirst()) { _ in
             if !search.isEmpty { search = "" }
         }
@@ -247,11 +293,13 @@ private struct SettingsSidebarItem: View {
                 .background(color.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body).foregroundStyle(.primary)
-                if let breadcrumb { Text(breadcrumb).font(.caption).foregroundStyle(.secondary) }
+                Text(title).font(.body)
+                if let breadcrumb {
+                    Text(breadcrumb).font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
-        .padding(.vertical, 1)
+        .frame(minHeight: 26, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
@@ -371,13 +419,6 @@ struct GeneralSettings: View {
 
     var body: some View {
         Form {
-            Section("Get Started") {
-                Button("Take the Settings Tour…", systemImage: "map") {
-                    SettingsTourWindowController.shared.show()
-                }
-                Text("A quick guide to making Notchscape yours. Skip any time.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             Section {
                 Toggle("Show menu bar icon", isOn: $showMenuBarIcon)
                 Toggle("Show Dock icon", isOn: $showDockIcon)
@@ -424,24 +465,23 @@ struct GeneralSettings: View {
                     .disabled(showOnAllDisplays)
                 }
                 .disabled(!showOnExternalDisplays)
-                .opacity(showOnExternalDisplays ? 1 : 0.42)
                 Toggle("Show on external displays", isOn: $showOnExternalDisplays)
                     .accessibilityHint("Hides the notch and Dynamic Island on external monitors without changing your saved layout.")
                 Defaults.Toggle(key: .externalMenuBarRevealEnabled) {
                     Text("Menu bar arrow on external displays")
                 }
                 .disabled(!showOnExternalDisplays)
-                .opacity(showOnExternalDisplays ? 1 : 0.42)
-                Text("Use the arrow in the open notch to move it below the menu bar and reach macOS or Bartender items.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if !showOnExternalDisplays {
-                    Label("External displays are off", systemImage: "display.slash")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text("External-display controls are disabled below. Your choices are kept for when you turn them back on. Open the app from Applications to return to Settings if no notch is visible.")
-                        .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("Displays")
+            } footer: {
+                if showOnExternalDisplays {
+                    Text("Use the arrow in the open notch to reach macOS and Bartender menu bar items.")
+                } else {
+                    Text("External display controls are disabled. Your choices are saved for when you turn external displays back on.")
                 }
+            }
 
+            Section {
                 Picker(
                     selection: $notchHeightMode,
                     label:
@@ -468,8 +508,10 @@ struct GeneralSettings: View {
                 }
                 if notchHeightMode == .custom {
                     Slider(value: $notchHeight, in: 15...45, step: 1) {
-                        Text("Custom notch size - \(notchHeight, specifier: "%.0f")")
+                        Text("Custom height (\(Int(notchHeight)) pt)")
+                            .monospacedDigit()
                     }
+                    .accessibilityValue("\(Int(notchHeight)) points")
                     .onChange(of: notchHeight) {
                         NotificationCenter.default.post(
                             name: Notification.Name.notchHeightChanged, object: nil)
@@ -508,8 +550,10 @@ struct GeneralSettings: View {
                 }
                 if nonNotchHeightMode == .custom {
                     Slider(value: $nonNotchHeight, in: 0...40, step: 1) {
-                        Text("Custom notch size - \(nonNotchHeight, specifier: "%.0f")")
+                        Text("Custom height (\(Int(nonNotchHeight)) pt)")
+                            .monospacedDigit()
                     }
+                    .accessibilityValue("\(Int(nonNotchHeight)) points")
                     .onChange(of: nonNotchHeight) {
                         NotificationCenter.default.post(
                             name: Notification.Name.notchHeightChanged, object: nil)
@@ -517,20 +561,25 @@ struct GeneralSettings: View {
                 }
                 }
                 .disabled(!showOnExternalDisplays)
-                .opacity(showOnExternalDisplays ? 1 : 0.42)
                 Button("Display Compatibility Preview…", systemImage: "display") {
                     DisplayCompatibilityWindowController.shared.show()
                 }
             } header: {
-                Text("Display style and sizing")
+                Text("Notch Style & Size")
             } footer: {
-                Text("Choose where Notchscape appears. Dynamic Island fits inside the menu bar; Notch attaches to the top edge. Display choices stay on this Mac.")
+                Text("Dynamic Island fits inside the menu bar. Notch attaches to the top edge.")
             }
 
             NotchBehaviour()
 
             gestureControls()
             MenuBarModuleSettingsSection()
+
+            Section("Help") {
+                Button("Take the Settings Tour…", systemImage: "map") {
+                    SettingsTourWindowController.shared.show()
+                }
+            }
         }
         .accentColor(.effectiveAccent)
         .navigationTitle("General")
@@ -1356,8 +1405,13 @@ struct AgentSettings: View {
             AgentHistorySettings()
             Section {
                 Defaults.Toggle(key: .agentUsageEnabled) { Text("Show available local AI usage") }
+                Button("Open AI Usage…") { AgentUsageWindowController.shared.show() }
+                Button("Copy Claude Code status-line command") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(Self.claudeUsageCommand, forType: .string)
+                }
             } header: { Text("Usage dashboard") } footer: {
-                Text("Reads usage events from recent local Codex session files only while Live is open, and accepts explicit usage fields from agent hooks. Prompts, credentials and OAuth tokens are not retained or uploaded. Claude usage requires hook-provided data. Reset times and percentages appear only when supplied; these readings never mark a task as complete or interrupted. Open Terminal returns to the Terminal app, not an exact Claude session.")
+                Text("System, Live, and the AI Usage window can read recent local Codex usage events. For Claude Code, use the copied command as the statusLine command or add it to your existing status-line script. It sends only rate-limit data to the app on this Mac.")
             }
             Section {
                 Defaults.Toggle(key: .agentStatusEnabled) {
@@ -1417,6 +1471,10 @@ struct AgentSettings: View {
         "SessionEnd": [{"hooks": [{"type": "command", "command": "/usr/bin/curl -sS --max-time 1 -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:43765/codex >/dev/null", "timeout": 2}]}]
       }
     }
+    """
+
+    private static let claudeUsageCommand = """
+    if limits=$(/usr/bin/plutil -extract rate_limits json -o - -- - 2>/dev/null); then printf '{"hook_event_name":"UsageUpdate","rate_limits":%s}\\n' "$limits" | /usr/bin/curl --silent --connect-timeout 0.2 --max-time 1 --output /dev/null --header 'Content-Type: application/json' --data-binary @- http://127.0.0.1:43765/claude; fi
     """
 
     private static let claudeHookCommand = """
@@ -1798,7 +1856,7 @@ func lighterColor(from nsColor: NSColor, amount: CGFloat = 0.14) -> Color {
 }
 
 struct About: View {
-    @State private var showBuildNumber: Bool = false
+    @State private var didCopyVersion = false
     let updaterController: SPUStandardUpdaterController
     @Environment(\.openWindow) var openWindow
     var body: some View {
@@ -1818,21 +1876,22 @@ struct About: View {
                     .padding(.vertical, 4)
                 }
                 Section {
-                    HStack {
-                        Text("Version")
-                        Spacer()
-                        if showBuildNumber {
-                            Text("(\(Bundle.main.buildVersionNumber ?? ""))")
-                                .foregroundStyle(.secondary)
+                    LabeledContent("Version") {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(Bundle.main.releaseVersionNumber ?? "Unknown")
+                            Text("Build \(Bundle.main.buildVersionNumber ?? "Unknown")")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text(Bundle.main.releaseVersionNumber ?? "Unknown")
-                            .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                     }
-                    .onTapGesture {
-                        withAnimation {
-                            showBuildNumber.toggle()
-                        }
+                    Button(didCopyVersion ? "Copied" : "Copy Version and Build", systemImage: didCopyVersion ? "checkmark" : "doc.on.doc") {
+                        let version = Bundle.main.releaseVersionNumber ?? "Unknown"
+                        let build = Bundle.main.buildVersionNumber ?? "Unknown"
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString("Notchscape \(version) (Build \(build))", forType: .string)
+                        didCopyVersion = true
                     }
+                    .accessibilityHint("Copies the app version and build number")
                 } header: {
                     Text("Version info")
                 }
@@ -2137,6 +2196,7 @@ struct Shelf: View {
 private struct ThemePreviewCard: View {
     let theme: AppTheme
     let selected: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
     @Default(.useCustomAccentColor) private var useCustomAccentColor
     @Default(.customAccentColorData) private var customAccentColorData
     @Default(.starWarsVaderArtwork) private var starWarsVaderArtwork
@@ -2178,17 +2238,22 @@ private struct ThemePreviewCard: View {
             HStack {
                 Text(theme.pickerTitle).font(.callout.weight(.semibold))
                 Spacer()
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected ? Color.effectiveAccent : .secondary.opacity(0.45))
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.effectiveAccent)
+                        .accessibilityHidden(true)
+                }
             }
             Text(theme.subtitle).font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2).frame(height: 28, alignment: .topLeading)
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.white.opacity(selected ? 0.085 : 0.035), in: RoundedRectangle(cornerRadius: 16))
+        .background(.primary.opacity(selected ? 0.065 : 0.025), in: RoundedRectangle(cornerRadius: 16))
         .overlay {
-            RoundedRectangle(cornerRadius: 16).strokeBorder(selected ? Color.effectiveAccent : .white.opacity(0.1), lineWidth: selected ? 2 : 1)
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(selected ? Color.effectiveAccent : .primary.opacity(contrast == .increased ? 0.35 : 0.1),
+                              lineWidth: selected && contrast == .increased ? 2 : 1)
         }
     }
 }

@@ -63,7 +63,7 @@ struct NotchUtilitiesPolicyTests {
             check(parent != id && NotchSettingsDestination.sidebar.contains { $0.id == parent }, "Existing leaf routes retain a visible parent")
             check(NotchSettingsDestination.all.contains { $0.id == id }, "Existing section links remain addressable")
         }
-        check(NotchSettingsDestination.sidebar.filter { $0.id != "Account" }.count == 16, "Home Assistant and Computer Connect have their own native destinations")
+        check(Set(["HomeAssistant", "ScreenBridge", "PrivacyProtection"]).isSubset(of: Set(NotchSettingsDestination.sidebar.map(\.id))), "Connected devices, smart home and privacy have their own settings destinations")
         check(NotchSettingsDestination.sidebar.first { $0.id == "Dock" }!.matches("launcher widgets"), "Dock Workspace has its own searchable settings")
         check(NotchSettingsDestination.sidebar.first { $0.id == "Store" }!.matches("download plugins"), "Add-ons store is searchable")
         check(NotchSettingsDestination.sidebar.first { $0.id == "Appearance" }!.matchesIncludingChildren("fahrenheit"), "Weather search finds Appearance")

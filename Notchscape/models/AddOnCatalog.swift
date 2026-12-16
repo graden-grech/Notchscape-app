@@ -8,7 +8,7 @@ enum AddOnCategory: String, CaseIterable, Identifiable {
 }
 
 struct AddOnCatalogueItem: Identifiable {
-    enum Availability { case includedPreview, notPublished, localPreviewOnly }
+    enum Availability { case includedPreview, includedOptional, notPublished, localPreviewOnly }
     let id: String
     let title: String
     let symbol: String
@@ -21,6 +21,7 @@ struct AddOnCatalogueItem: Identifiable {
     var status: String {
         switch availability {
         case .includedPreview: id == "dock" ? "Included Dock preview" : id == "desktop-snow" ? "Included · Free" : "Included with app"
+        case .includedOptional: "Free · Optional"
         case .notPublished: "Not published yet"
         case .localPreviewOnly: "Local preview only"
         }
@@ -29,6 +30,8 @@ struct AddOnCatalogueItem: Identifiable {
         switch availability {
         case .includedPreview:
             "These features are included in this app preview. Their files stay in the app when you turn them off. Separate downloads are not published yet."
+        case .includedOptional:
+            "The add-on is bundled with Notchscape. Add it to show a dedicated settings page."
         case .notPublished:
             "This add-on is planned. There is no download to install yet, and opening this page does not turn anything on."
         case .localPreviewOnly:
@@ -38,11 +41,16 @@ struct AddOnCatalogueItem: Identifiable {
     var details: AddOnDetails { AddOnDetails.forItem(id) }
     func matches(_ query: String) -> Bool {
         let words = query.prefix(256).split(whereSeparator: \.isWhitespace).map(String.init)
-        let searchable = ([title, description, plan] + details.highlights + [details.requirements]).joined(separator: " ")
+        let aliases = id == "privacy-protection" ? ["cloak"] : []
+        let searchable = ([title, description, plan] + details.highlights + [details.requirements] + aliases).joined(separator: " ")
         return words.allSatisfy { searchable.localizedStandardContains($0) }
     }
-    func appears(in category: AddOnCategory) -> Bool {
-        switch category { case .features: !isTheme; case .themes: isTheme; case .installed: isIncluded }
+    func appears(in category: AddOnCategory, optionalEnabled: Bool = false) -> Bool {
+        switch category {
+        case .features: !isTheme
+        case .themes: isTheme
+        case .installed: availability == .includedOptional ? optionalEnabled : isIncluded
+        }
     }
 }
 
@@ -55,6 +63,7 @@ enum AddOnCatalog {
         .init(id: "dock", title: "Dock", symbol: "dock.rectangle", description: "A live macOS Dock tile and a separate workspace for your chosen apps, folders and widget cards.", isTheme: false, availability: .includedPreview, plan: "Optional and off by default. Choose a Clock, Battery or Calendar Dock tile, or open Dock Workspace. A full replacement for the macOS Dock is not included.", settingsID: "Dock"),
         .init(id: "desktop-snow", title: "Desktop Snow", symbol: "snowflake", description: "Soft desktop snowfall, rounded snow drifts and optional snow caps on your Home tiles.", isTheme: false, availability: .includedPreview, plan: "Free. Off by default. Enable it here or in Appearance. Included in this app preview; a separate download is not published.", settingsID: "Appearance"),
         .init(id: "widgets", title: "Desktop Widgets", symbol: "rectangle.grid.2x2", description: "Planned native widgets for your desktop and Notification Center.", isTheme: false, availability: .notPublished, plan: "Priority add-on. Requires a real WidgetKit extension.", settingsID: nil),
+        .init(id: "privacy-protection", title: "Privacy & Protection", symbol: "lock.shield", description: "Encrypt file copies and manage which apps are hidden during presentations.", isTheme: false, availability: .includedOptional, plan: "Add it free to Settings. Encrypting a file or starting Presentation is always a separate action.", settingsID: "PrivacyProtection"),
         .init(id: "clipboard", title: "Clipboard", symbol: "doc.on.clipboard", description: "Optional encrypted copies, local boards, filters and text previews.", isTheme: false, availability: .includedPreview, plan: "Recording stays off until you enable it in Settings.", settingsID: "Tools"),
         .init(id: "windows", title: "Windows & Workspaces", symbol: "rectangle.split.2x2", description: "Position selected windows and review saved layouts with Undo.", isTheme: false, availability: .includedPreview, plan: "Window control requests Accessibility only when needed.", settingsID: "Tools"),
         .init(id: "system", title: "System & Menu Bar", symbol: "gauge.with.dots.needle.50percent", description: "System statistics with optional glanceable menu-bar items.", isTheme: false, availability: .includedPreview, plan: "Current system tools are bundled. Module downloads are not published.", settingsID: "System"),
@@ -68,8 +77,8 @@ enum AddOnCatalog {
         .init(id: "civic", title: "Civic Collection", symbol: "building.columns", description: "White House, Capitol and Supreme Court scenes, with additional Treasury, Pentagon and Executive Office artwork prepared.", isTheme: true, availability: .includedPreview, plan: "Current scenes remain bundled. Additional scenes are prepared; pack downloads are not published yet.", settingsID: "Appearance")
     ]
 
-    static func items(in category: AddOnCategory, matching query: String) -> [AddOnCatalogueItem] {
-        items.filter { $0.appears(in: category) && $0.matches(query) }
+    static func items(in category: AddOnCategory, matching query: String, privacyProtectionEnabled: Bool = false) -> [AddOnCatalogueItem] {
+        items.filter { $0.appears(in: category, optionalEnabled: privacyProtectionEnabled) && $0.matches(query) }
     }
 }
 
@@ -87,6 +96,7 @@ struct AddOnDetails {
         case "island": .init(highlights: ["AI agent status and live scores", "Notes, timers and extra dashboard pages", "Shared display and privacy controls"], requirements: "Choose the activities you want in Settings. Basic Notch and Dynamic Island features stay in Core.", privacy: "Features keep their own access controls. Browsing Add-ons does not enable an activity or connect an account.")
         case "desktop-snow": .init(highlights: ["Gentle desktop snowfall and rounded settled drifts", "Optional snow caps on Music, Calendar, Weather and Quick Actions", "Independent controls for window edges, displays and snowfall"], requirements: "Off by default. Use the switch to enable Desktop Snow, then adjust its options in Appearance. Home caps have a separate switch. Reduce Motion pauses snowfall and the caps; low-impact mode limits animation.", privacy: "No account, camera, microphone or screen recording is needed. Optional window snow reads positions only, never window pictures or text. Clicks pass through decoration; snow pauses on lock, sleep, Presentation mode and Notchscape recording.")
         case "widgets": .init(highlights: ["Planned desktop widgets", "Planned Notification Center widgets", "Shared Notchscape appearance"], requirements: "A separate native WidgetKit extension is still needed. Dock cards are not desktop or Notification Center widgets.", privacy: "Not installed. Future widgets will need their own permission and lock-screen privacy behavior.")
+        case "privacy-protection": .init(highlights: ["Encrypt and decrypt file copies with a passphrase", "Choose apps to hide during Presentation", "Start or end Presentation from Settings"], requirements: "File encryption requires a passphrase you keep. Presentation hides running apps while the mode is active.", privacy: "Your original files stay in place. Adding or removing the settings page does not encrypt files or start Presentation.")
         case "clipboard": .init(highlights: ["Encrypted local history and named boards", "Type, date and pinned filters", "Preview text transformations before copying"], requirements: "Turn on recording explicitly in Tools & Shortcuts. History stays off until you choose it.", privacy: "Copies stay local and encrypted. Best-effort sensitive-content detection hides matches; newly detected sensitive copies expire after ten minutes.")
         case "windows": .init(highlights: ["Halves, corners and precision placements", "Custom grids, gaps and display moves", "Undo and optional keyboard shortcuts"], requirements: "Accessibility permission is needed to move windows. Keyboard shortcuts have no default assignments.", privacy: "Window actions run when you request them. Browsing this page does not inspect or move your windows.")
         case "system": .init(highlights: ["CPU, memory, storage and network summaries", "Optional menu-bar readouts", "Power and battery information"], requirements: "Choose the menu-bar modules you want in General. Modules are off by default; supported metrics depend on the Mac.", privacy: "Shared sampling pauses with the app’s privacy and sleep controls. No writable fan control or private Screen Time database access is included.")

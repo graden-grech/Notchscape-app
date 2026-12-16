@@ -207,7 +207,7 @@ final class ShelfItemViewModel: ObservableObject {
         if !selection.isSelected(item.id) { selection.selectSingle(item) }
     }
 
-    func presentContextMenu(event: NSEvent, in view: NSView) {
+    func presentContextMenu(event: NSEvent? = nil, in view: NSView) {
         ensureContextMenuSelection()
         let menu = NSMenu()
 
@@ -389,7 +389,11 @@ final class ShelfItemViewModel: ObservableObject {
         
         menu.retainActionTarget(actionTarget)
         
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
+        if let event {
+            NSMenu.popUpContextMenu(menu, with: event, for: view)
+        } else {
+            menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.midX, y: view.bounds.midY), in: view)
+        }
     }
 
     private func isDirectory(_ url: URL) -> Bool {

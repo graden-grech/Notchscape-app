@@ -6,13 +6,15 @@ private struct HomeTileSurfaceModifier: ViewModifier {
     @Default(.homeTileTransparency) private var transparency
     @ObservedObject private var performance = AppPerformanceManager.shared
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content.background {
             if style != .original {
                 Color.clear.standardMaterialPanel(cornerRadius: 16)
                     .opacity(HomeTileSurfacePolicy.opacity(style: style, transparency: transparency,
-                        reduceTransparency: performance.reduceTransparency,
+                        reduceTransparency: performance.reduceTransparency || reduceTransparency,
                         increasedContrast: contrast == .increased))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -28,13 +30,10 @@ enum NotchHeaderMetrics {
 
 /// Only chooses Apple's small size; drawing, drag tracking and glass remain native.
 struct CompactSwitchToggleStyle: ToggleStyle {
-    @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         Toggle(isOn: configuration.$isOn) { configuration.label }
             .toggleStyle(.switch)
             .controlSize(.small)
-            .saturation(isEnabled ? 1 : 0)
-            .opacity(isEnabled ? 1 : 0.5)
     }
 }
 
@@ -87,9 +86,11 @@ struct AgentProviderMark: View {
     }
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var rendering: GlassPresentationPolicy {
-        glassRenderingPolicy(performance: performance, increasedContrast: contrast == .increased)
+        glassRenderingPolicy(performance: performance, reduceTransparency: reduceTransparency, reduceMotion: reduceMotion, increasedContrast: contrast == .increased)
     }
 
     private var glyph: some View {
@@ -107,12 +108,10 @@ struct AgentProviderMark: View {
     var body: some View {
         Group {
             if #available(macOS 26.0, *), rendering.usesNativeGlass {
-                Color.clear.frame(width: size, height: size)
-                    .glassEffect(.regular, in: Circle())
-                    .overlay {
-                        statusGlyph.frame(width: max(1, size - 4), height: max(1, size - 4))
-                            .background(accent, in: Circle())
-                    }
+                // Keep one visible circular surface: the status color belongs to
+                // the glass itself, not a second opaque disc on top of it.
+                statusGlyph.frame(width: size, height: size)
+                    .glassEffect(.regular.tint(accent.opacity(0.55)), in: Circle())
             } else {
                 statusGlyph.frame(width: size, height: size)
                     .background(accent, in: Circle())
@@ -133,19 +132,21 @@ struct LiquidGlassSettingsBackground: View {
 
 /// One accessibility/performance decision shared by controls and static marks.
 @MainActor
-private func glassRenderingPolicy(performance: AppPerformanceManager, increasedContrast: Bool) -> GlassPresentationPolicy {
+private func glassRenderingPolicy(performance: AppPerformanceManager, reduceTransparency: Bool, reduceMotion: Bool, increasedContrast: Bool) -> GlassPresentationPolicy {
     let native: Bool
     if #available(macOS 26.0, *) { native = true } else { native = false }
     return .init(supportsNativeGlass: native,
-                 reduceTransparency: performance.reduceTransparency,
+                 reduceTransparency: performance.reduceTransparency || reduceTransparency,
                  increasedContrast: increasedContrast,
-                 lowImpact: performance.lowImpact, reduceMotion: performance.reduceMotion)
+                 lowImpact: performance.lowImpact, reduceMotion: performance.reduceMotion || reduceMotion)
 }
 
 /// Group only related controls. Content stays on its own readable surface.
 struct NotchGlassControlGroup<Content: View>: View {
     @ObservedObject private var performance = AppPerformanceManager.shared
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let spacing: CGFloat
     let content: Content
 
@@ -155,7 +156,7 @@ struct NotchGlassControlGroup<Content: View>: View {
     }
 
     @ViewBuilder var body: some View {
-        if #available(macOS 26.0, *), glassRenderingPolicy(performance: performance, increasedContrast: contrast == .increased).usesNativeGlass {
+        if #available(macOS 26.0, *), glassRenderingPolicy(performance: performance, reduceTransparency: reduceTransparency, reduceMotion: reduceMotion, increasedContrast: contrast == .increased).usesNativeGlass {
             GlassEffectContainer(spacing: spacing) { content }
         } else { content }
     }
@@ -164,84 +165,46 @@ struct NotchGlassControlGroup<Content: View>: View {
 private struct NotchGlassButtonModifier: ViewModifier {
     @ObservedObject private var performance = AppPerformanceManager.shared
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let prominent: Bool
     let circular: Bool
     let diameter: CGFloat
     let brighter: Bool
 
-    @ViewBuilder private func styled(_ content: Content) -> some View {
-        if #available(macOS 26.0, *), glassRenderingPolicy(performance: performance, increasedContrast: contrast == .increased).usesNativeGlass {
+    @ViewBuilder private func styled(_ content: some View) -> some View {
+        if #available(macOS 26.0, *), glassRenderingPolicy(performance: performance, reduceTransparency: reduceTransparency, reduceMotion: reduceMotion, increasedContrast: contrast == .increased).usesNativeGlass {
             if prominent { content.buttonStyle(.glassProminent).tint(Color.accentColor) }
             else { content.buttonStyle(.glass).foregroundStyle(.primary) }
         } else {
             if prominent { content.buttonStyle(.borderedProminent).tint(Color.accentColor) }
-            else { content.buttonStyle(.bordered).tint(Color.gray).foregroundStyle(.primary) }
+            else { content.buttonStyle(.bordered).foregroundStyle(.primary) }
         }
     }
 
     @ViewBuilder func body(content: Content) -> some View {
-        if brighter && !prominent {
-            content.buttonStyle(NotchLegibleGlassButtonStyle(circular: circular, diameter: diameter,
-                rendering: glassRenderingPolicy(performance: performance, increasedContrast: contrast == .increased)))
-        } else if circular {
+        let label = content.fontWeight(brighter ? .semibold : nil)
+        if circular {
             if #available(macOS 26.0, *) {
-                styled(content).buttonBorderShape(.circle).frame(width: diameter, height: diameter)
+                styled(label).buttonBorderShape(.circle).frame(width: diameter, height: diameter)
             } else {
-                styled(content).buttonBorderShape(.capsule).frame(width: diameter, height: diameter)
+                styled(label).buttonBorderShape(.capsule).frame(width: diameter, height: diameter)
             }
-        } else { styled(content) }
-    }
-}
-
-/// The same label bounds provide the visible glass and the hit target.
-private struct NotchLegibleGlassButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorSchemeContrast) private var contrast
-    let circular: Bool
-    let diameter: CGFloat
-    let rendering: GlassPresentationPolicy
-
-    func makeBody(configuration: Configuration) -> some View {
-        let label = configuration.label
-            .foregroundStyle(.white)
-            .fontWeight(.semibold)
-            .padding(.horizontal, circular ? 0 : 12)
-            .frame(width: circular ? diameter : nil, height: circular ? diameter : 28)
-            .contentShape(Capsule())
-
-        return surface(label, pressed: configuration.isPressed)
-            .scaleEffect(enabled && rendering.allowsDecorativeMotion && configuration.isPressed ? 0.96 : 1)
-            .offset(y: enabled && rendering.allowsDecorativeMotion && configuration.isPressed ? 0.5 : 0)
-            .animation(rendering.allowsDecorativeMotion
-                ? .spring(response: 0.24, dampingFraction: 0.62)
-                : nil, value: configuration.isPressed)
-            .opacity(enabled ? 1 : 0.5)
-    }
-
-    @ViewBuilder private func surface<Label: View>(_ label: Label, pressed: Bool) -> some View {
-        if #available(macOS 26.0, *), rendering.usesNativeGlass {
-            label.glassEffect(.regular.tint(.white.opacity(pressed ? 0.32 : 0.16))
-                .interactive(enabled && rendering.allowsDecorativeMotion), in: Capsule())
-        } else {
-            label.background {
-                Capsule().fill(Color(white: pressed ? 0.31 : 0.22))
-            }
-            .overlay {
-                Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.72 : 0.28), lineWidth: 0.75)
-            }
-        }
+        } else { styled(label) }
     }
 }
 
 private struct ContentPanelModifier: ViewModifier {
     @ObservedObject private var performance = AppPerformanceManager.shared
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let tint: Color
     let cornerRadius: CGFloat
 
     @ViewBuilder func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let opaque = glassRenderingPolicy(performance: performance, increasedContrast: contrast == .increased).usesOpaqueSurfaces
+        let opaque = glassRenderingPolicy(performance: performance, reduceTransparency: reduceTransparency, reduceMotion: reduceMotion, increasedContrast: contrast == .increased).usesOpaqueSurfaces
         if opaque {
             content.background(Color(nsColor: .controlBackgroundColor), in: shape)
                 .overlay { shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.5 : 0.12), lineWidth: contrast == .increased ? 1 : 0.5) }
@@ -255,11 +218,13 @@ private struct ContentPanelModifier: ViewModifier {
 private struct LiquidGlassCapsuleModifier: ViewModifier {
     @ObservedObject private var performance = AppPerformanceManager.shared
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let tint: Color
     let interactive: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
-        let rendering = glassRenderingPolicy(performance: performance, increasedContrast: contrast == .increased)
+        let rendering = glassRenderingPolicy(performance: performance, reduceTransparency: reduceTransparency, reduceMotion: reduceMotion, increasedContrast: contrast == .increased)
         if rendering.usesOpaqueSurfaces {
             content.background(Color(nsColor: .controlBackgroundColor), in: Capsule())
                 .overlay { Capsule().strokeBorder(Color.primary.opacity(contrast == .increased ? 0.5 : 0.12), lineWidth: contrast == .increased ? 1 : 0.5) }

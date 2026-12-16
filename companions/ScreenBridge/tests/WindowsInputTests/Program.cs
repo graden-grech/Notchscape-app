@@ -10,6 +10,27 @@ Require(PointerReclaimPolicy.IsPhysicalMotion((IntPtr)1, 0, 1, 0), "Physical rel
 Require(!PointerReclaimPolicy.IsPhysicalMotion(IntPtr.Zero, 0, 1, 0), "Synthetic cursor movement must not reclaim keyboard focus");
 Require(!PointerReclaimPolicy.IsPhysicalMotion((IntPtr)1, 1, 20, 20), "Absolute cursor warps must not reclaim keyboard focus");
 Require(!PointerReclaimPolicy.IsPhysicalMotion((IntPtr)1, 0, 0, 0), "A stationary report must not reclaim keyboard focus");
+Require(!PointerReclaimPolicy.IsPhysicalMotion((IntPtr)1, 0, 7, 3, PointerReclaimPolicy.InjectedMarker),
+    "Bridge-generated relative input must not reclaim the Windows pointer after a return");
+Require(PointerReclaimPolicy.RouteLocalMove(true, false, false, false) == LocalMouseMove.Suppress,
+    "Outbound handoff must suppress Windows mouse movement even while its cursor is hidden");
+Require(PointerReclaimPolicy.RouteLocalMove(false, false, true, false) == LocalMouseMove.PassThrough,
+    "A keyboard-only handoff must leave the mouse routing to Raw Input");
+Require(PointerReclaimPolicy.RouteLocalMove(false, false, false, true) == LocalMouseMove.TrackCrossing,
+    "A local Windows pointer can still cross to the Mac");
+
+var ownerEpochs=new PointerOwnershipEpochs();
+var firstEnter=Message(new {type="enter",ownerEpoch=1,sessionEpoch=11});
+Require(ownerEpochs.Accept(firstEnter),"First peer ownership epoch was rejected");
+Require(ownerEpochs.MatchesSession(firstEnter,11),"Current pointer session did not match");
+var staleRelease=Message(new {type="release",ownerEpoch=2,sessionEpoch=10});
+Require(!ownerEpochs.MatchesSession(staleRelease,11),"A prior-session release matched the current crossing");
+Require(ownerEpochs.Accept(Message(new {type="return",ownerEpoch=2,sessionEpoch=11})),"Valid return epoch was rejected after stale-session filtering");
+Require(!ownerEpochs.Accept(Message(new {type="release",ownerEpoch=1,sessionEpoch=11})),"Duplicate owner epoch was accepted");
+var legacyEpochs=new PointerOwnershipEpochs();
+Require(legacyEpochs.Accept(Message(new {type="enter",position=.5})),"Legacy untagged peer was rejected");
+legacyEpochs.ResetPeer();
+Require(legacyEpochs.Accept(Message(new {type="enter",ownerEpoch=1,sessionEpoch=2})),"Reconnect did not reset the peer epoch capability");
 
 var session = new object();
 var buffer = new RemoteInputBuffer<object>();

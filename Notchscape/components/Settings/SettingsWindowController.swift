@@ -19,7 +19,8 @@ final class NotchSettingsNavigation: ObservableObject {
     private init() {}
     func select(_ section: String) {
         guard NotchSettingsDestination.all.contains(where: { $0.id == section }),
-              section != "Account" || AccountFeaturePolicy.enabled else { return }
+              section != "Account" || AccountFeaturePolicy.enabled,
+              section != "PrivacyProtection" || Defaults[.privacyProtectionEnabled] else { return }
         selection = section
     }
 }
@@ -27,6 +28,7 @@ final class NotchSettingsNavigation: ObservableObject {
 class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
     private var updaterController: SPUStandardUpdaterController?
+    private var windowChromeConfigured = false
     
     private init() {
         let window = NSWindow(
@@ -59,7 +61,20 @@ class SettingsWindowController: NSWindowController {
     
     private func setupWindow() {
         guard let window = window else { return }
-        
+
+        if !windowChromeConfigured {
+            configureWindowChrome(window)
+            windowChromeConfigured = true
+        }
+
+        // The updater arrives after the controller is initialized. Replace
+        // only the SwiftUI root when that dependency is ready; rebuilding the
+        // native toolbar or titlebar here can cause unnecessary chrome churn.
+        let settingsView = SettingsView(updaterController: updaterController)
+        window.contentView = NSHostingView(rootView: settingsView)
+    }
+
+    private func configureWindowChrome(_ window: NSWindow) {
         window.title = "Notchscape Settings"
         window.titlebarAppearsTransparent = true
         // Keep the native title visible so the active Settings destination can
@@ -90,12 +105,7 @@ class SettingsWindowController: NSWindowController {
         // Configure window to be a standard document-style window
         window.isRestorable = true
         window.identifier = NSUserInterfaceItemIdentifier("NotchscapeSettingsWindow")
-        
-        // Create the SwiftUI content
-        let settingsView = SettingsView(updaterController: updaterController)
-        let hostingView = NSHostingView(rootView: settingsView)
-        window.contentView = hostingView
-        
+
         // Handle window closing
         window.delegate = self
     }

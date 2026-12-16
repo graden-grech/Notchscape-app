@@ -39,7 +39,8 @@ struct TabSelectionView: View {
     @Default(.customAccentColorData) private var customAccentColorData
     @Default(.homeTileTransparency) private var transparency
     @Namespace private var selectionAnimation
-    @GestureState private var dragX: CGFloat?
+    @GestureState private var dragActive = false
+    @State private var dragX: CGFloat?
     private let trackHeight: CGFloat = 32
     private let trackInset: CGFloat = 2
     private var trackWidth: CGFloat { NotchTabLayoutPolicy.trackWidth(available: availableWidth, count: tabs.count) }
@@ -47,8 +48,10 @@ struct TabSelectionView: View {
     private var selectedIndex: Int { tabs.firstIndex(where: { $0.view == coordinator.currentView }) ?? 0 }
     private var isLifted: Bool { dragX != nil && rendering.allowsDecorativeMotion }
     private var glassOpacity: Double { 1 - HomeTileSurfacePolicy.boundedTransparency(transparency) }
-    private var bubbleWidth: CGFloat { cellWidth + (isLifted ? 8 : 0) }
-    private var bubbleHeight: CGFloat { trackHeight - 2 * trackInset + (isLifted ? 8 : 0) }
+    private var bubbleHeight: CGFloat { trackHeight - 2 * trackInset }
+    private var selectionSpring: Animation? {
+        rendering.allowsDecorativeMotion ? .snappy(duration: 0.32, extraBounce: 0.09) : nil
+    }
     private var bubbleCenterX: CGFloat {
         let firstCenter = trackInset + cellWidth / 2
         if let dragX {
@@ -83,17 +86,20 @@ struct TabSelectionView: View {
     var body: some View {
         ZStack(alignment: .leading) {
             Capsule()
-                .fill(rendering.usesOpaqueSurfaces ? Color(white: 0.13) : Color.white.opacity(0.12))
-                .overlay { Capsule().strokeBorder(.white.opacity(0.17), lineWidth: 1) }
+                .fill(rendering.usesOpaqueSurfaces ? Color(white: 0.13) : .black.opacity(0.38))
+                .overlay {
+                    Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.42 : 0.17), lineWidth: 1)
+                }
                 .allowsHitTesting(false)
             selectionBubble
+                .frame(width: cellWidth, height: bubbleHeight)
+                .scaleEffect(x: isLifted && cellWidth > 0 ? 1 + 8 / cellWidth : 1,
+                             y: isLifted ? 1 + 8 / bubbleHeight : 1)
                 .shadow(color: .black.opacity(isLifted ? 0.38 : 0), radius: 5, y: 4)
-                .offset(x: (cellWidth - bubbleWidth) / 2, y: isLifted ? -2 : 0)
-                .animation(rendering.allowsDecorativeMotion ? .spring(response: 0.25, dampingFraction: 0.76) : nil,
-                           value: isLifted)
+                .offset(y: isLifted ? -2 : 0)
+                .animation(selectionSpring, value: isLifted)
                 .offset(x: bubbleCenterX - cellWidth / 2)
-                .animation(rendering.allowsDecorativeMotion && dragX == nil
-                           ? .spring(response: 0.34, dampingFraction: 0.68) : nil, value: bubbleCenterX)
+                .animation(dragX == nil ? selectionSpring : nil, value: bubbleCenterX)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             HStack(spacing: 0) {
@@ -104,13 +110,17 @@ struct TabSelectionView: View {
         .contentShape(Capsule())
         .simultaneousGesture(
             DragGesture(minimumDistance: 2, coordinateSpace: .local)
-                .updating($dragX) { value, position, _ in
-                    position = value.location.x
-                }
+                .updating($dragActive) { _, active, _ in active = true }
+                .onChanged { value in dragX = value.location.x }
                 .onEnded { value in
                     select(at: value.location.x)
+                    dragX = nil
                 }
         )
+        .onChange(of: dragActive) { _, active in
+            // GestureState also resets when the window interrupts the drag.
+            if !active && dragX != nil { dragX = nil }
+        }
         .onChange(of: systemDashboardEnabled) { _, enabled in
             if !enabled && coordinator.currentView == .system {
                 coordinator.currentView = .home
@@ -134,31 +144,20 @@ struct TabSelectionView: View {
     }
 
     @ViewBuilder private var selectionBubble: some View {
-        if dragX != nil && !rendering.usesOpaqueSurfaces {
-            // Clear system glass can still draw an opaque backing in a
-            // nonactivating notch panel. Keep the wallpaper visible directly.
-            Capsule()
-                .fill(.white.opacity(0.02 + 0.10 * glassOpacity))
-                .frame(width: bubbleWidth, height: bubbleHeight)
-                .overlay {
-                    Capsule().strokeBorder(
-                        LinearGradient(colors: [.white.opacity(0.54), .white.opacity(0.14)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        lineWidth: 1
-                    )
-                }
-        } else if #available(macOS 26.0, *), rendering.usesNativeGlass {
+        if #available(macOS 26.0, *), rendering.usesNativeGlass {
+            // The dimmed track keeps the symbols readable over themed artwork.
             GlassEffectContainer {
                 Color.clear
-                    .frame(width: bubbleWidth, height: bubbleHeight)
-                    .glassEffect(.regular.tint(accent.opacity(0.24))
-                        .interactive(rendering.allowsDecorativeMotion), in: Capsule())
+                    .frame(width: cellWidth, height: bubbleHeight)
+                    .glassEffect(
+                        (isLifted ? Glass.clear : .regular).interactive(rendering.allowsDecorativeMotion),
+                        in: Capsule()
+                    )
                     .glassEffectID("selected-notch-tab", in: selectionAnimation)
             }
-            .opacity(0.22 + 0.78 * glassOpacity)
+            .opacity(isLifted ? 0.30 + 0.28 * glassOpacity : 0.38 + 0.35 * glassOpacity)
         } else {
             Capsule().fill(rendering.usesOpaqueSurfaces ? Color(white: 0.3) : accent.opacity(0.07 + 0.25 * glassOpacity))
-                .frame(width: bubbleWidth, height: bubbleHeight)
                 .overlay {
                     if rendering.usesOpaqueSurfaces { Capsule().strokeBorder(accent, lineWidth: 1.5) }
                 }
@@ -178,18 +177,18 @@ struct TabSelectionView: View {
                         Button { select(extra) } label: { Label(extra.label, systemImage: extra.icon) }
                             .accessibilityAddTraits(coordinator.currentView == extra.view ? [.isSelected] : [])
                     }
-                } label: { Image(systemName: selected ? (allTabs.first { $0.view == coordinator.currentView }?.icon ?? tab.icon) : tab.icon).frame(width: cellWidth, height: 26) }
+                } label: { Image(systemName: selected ? (allTabs.first { $0.view == coordinator.currentView }?.icon ?? tab.icon) : tab.icon).frame(width: cellWidth, height: trackHeight) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .frame(width: cellWidth, height: 26)
+                .frame(width: cellWidth, height: trackHeight)
                 .help("More pages").accessibilityLabel("More pages")
                 .accessibilityValue(selected ? (allTabs.first { $0.view == coordinator.currentView }?.label ?? "") : "")
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
             } else {
-                TabButton(label: tab.label, icon: tab.icon, selected: selected, onClick: { select(tab) }, width: cellWidth)
+                TabButton(label: tab.label, icon: tab.icon, selected: selected, onClick: { select(tab) }, width: cellWidth, height: trackHeight)
                     .buttonStyle(.plain)
             }
         }.font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(highlighted ? .white : Color.white.opacity(rendering.usesOpaqueSurfaces ? 0.82 : 0.66))
+            .foregroundStyle(highlighted ? .white : Color.white.opacity(rendering.usesOpaqueSurfaces ? 0.9 : 0.78))
     }
 
     private func pageIndex(at x: CGFloat) -> Int? {

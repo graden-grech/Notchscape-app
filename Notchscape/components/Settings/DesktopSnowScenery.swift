@@ -4,6 +4,7 @@ import SwiftUI
 /// supplied by the caller and kept deliberately small and bounded.
 struct DesktopSnowSceneryEditor: View {
     let theme: String
+    private let scenerySafeInset: CGFloat = 32
 
     @AppStorage("desktopSnowSceneryEnabled") private var sceneryEnabled = false
     @AppStorage("desktopSnowSceneryPetEnabled") private var petEnabled = false
@@ -28,52 +29,70 @@ struct DesktopSnowSceneryEditor: View {
             Toggle("Show desktop scenery", isOn: $sceneryEnabled)
             Text("Arrange objects along the bottom of the screen. Each season saves its own layout.")
                 .font(.callout).foregroundStyle(.secondary)
-            ZStack(alignment: .bottomLeading) {
-                RoundedRectangle(cornerRadius: 14).fill(LinearGradient(colors: [.init(red: 0.11, green: 0.19, blue: 0.32), .init(red: 0.32, green: 0.47, blue: 0.59)], startPoint: .top, endPoint: .bottom))
-                Circle().fill(.white.opacity(0.7)).frame(width: 48, height: 48).blur(radius: 1).offset(x: 300, y: -55)
-                ForEach(0..<14, id: \.self) { index in
-                    Circle().fill(.white.opacity(0.8)).frame(width: index.isMultiple(of: 3) ? 3 : 2).offset(x: CGFloat((index * 67) % 390), y: -CGFloat((index * 29) % 75))
+            GeometryReader { proxy in
+                ZStack(alignment: .bottomLeading) {
+                    RoundedRectangle(cornerRadius: 14).fill(LinearGradient(colors: [.init(red: 0.11, green: 0.19, blue: 0.32), .init(red: 0.32, green: 0.47, blue: 0.59)], startPoint: .top, endPoint: .bottom))
+                    Circle().fill(.white.opacity(0.7)).frame(width: 48, height: 48).blur(radius: 1)
+                        .position(x: proxy.size.width * 0.78, y: proxy.size.height * 0.46)
+                    ForEach(0..<14, id: \.self) { index in
+                        Circle().fill(.white.opacity(0.8)).frame(width: index.isMultiple(of: 3) ? 3 : 2)
+                            .position(x: proxy.size.width * CGFloat((index * 37) % 97) / 100,
+                                      y: proxy.size.height * CGFloat(12 + (index * 29) % 55) / 100)
+                    }
+                    Rectangle().fill(LinearGradient(colors: [.white, Color(red: 0.79, green: 0.9, blue: 0.96)], startPoint: .top, endPoint: .bottom)).frame(height: 25)
+                        .overlay(alignment: .top) { Capsule().fill(.white).frame(height: 5).padding(.horizontal, 10) }
+                    ForEach(items) { item in
+                        DesktopSnowSceneryGlyph(kind: item.kind, flipped: item.flipped)
+                            .frame(width: item.kind == .cabin ? 58 : 40, height: 64, alignment: .bottom)
+                            .contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 3)
+                                .onChanged { value in
+                                    selectedID = item.id
+                                    dragPreview = (item.id, dragPosition(of: item, translation: value.translation.width, availableWidth: proxy.size.width))
+                                }
+                                .onEnded { value in
+                                    update(item.id) { $0.x = dragPosition(of: item, translation: value.translation.width, availableWidth: proxy.size.width) }
+                                    dragPreview = nil
+                                })
+                            .onTapGesture { selectedID = item.id }
+                            .overlay { if selectedID == item.id { RoundedRectangle(cornerRadius: 5).stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: [3])).padding(-3) } }
+                            .accessibilityElement().accessibilityLabel("\(item.kind.title), position \(Int(item.x * 100)) percent").accessibilityAddTraits(.isButton)
+                            .accessibilityAction { selectedID = item.id }
+                            .position(
+                                x: scenerySafeInset + position(of: item) * max(0, proxy.size.width - scenerySafeInset * 2),
+                                y: proxy.size.height - 40
+                            )
+                    }
+                    if petEnabled {
+                        Image(systemName: "hare.fill").foregroundStyle(.white).offset(x: 24, y: -21)
+                    }
                 }
-                Rectangle().fill(LinearGradient(colors: [.white, Color(red: 0.79, green: 0.9, blue: 0.96)], startPoint: .top, endPoint: .bottom)).frame(height: 25)
-                    .overlay(alignment: .top) { Capsule().fill(.white).frame(height: 5).padding(.horizontal, 10) }
-                ForEach(items) { item in
-                    DesktopSnowSceneryGlyph(kind: item.kind, flipped: item.flipped)
-                        .frame(width: item.kind == .cabin ? 58 : 40, height: 64)
-                        .position(x: 12 + position(of: item) * 390, y: 106)
-                        .contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 3)
-                            .onChanged { value in
-                                selectedID = item.id
-                                dragPreview = (item.id, dragPosition(of: item, translation: value.translation.width))
-                            }
-                            .onEnded { value in
-                                update(item.id) { $0.x = dragPosition(of: item, translation: value.translation.width) }
-                                dragPreview = nil
-                            })
-                        .onTapGesture { selectedID = item.id }
-                        .overlay { if selectedID == item.id { RoundedRectangle(cornerRadius: 5).stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: [3])).padding(-3) } }
-                        .accessibilityElement().accessibilityLabel("\(item.kind.title), position \(Int(item.x * 100)) percent").accessibilityAddTraits(.isButton)
-                        .accessibilityAction { selectedID = item.id }
-                }
-                if petEnabled {
-                    Image(systemName: "hare.fill").foregroundStyle(.white).offset(x: 24, y: -21)
-                }
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.24)))
             }
-            .frame(height: 132).clipShape(RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.24)))
-            HStack(spacing: 8) {
+            .frame(height: 132)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
                 ForEach(DesktopSnowSceneryKind.allCases) { kind in
-                    Button { add(kind) } label: { Label(kind.title, systemImage: kind.symbol).labelStyle(.titleAndIcon).font(.caption) }.buttonStyle(.bordered)
+                    Button { add(kind) } label: { Label(kind.title, systemImage: kind.symbol).frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered)
                         .disabled(items.count >= 12).accessibilityLabel("Add \(kind.title)")
                 }
-                Spacer(minLength: 0)
-                Button("Reset", systemImage: "arrow.counterclockwise") { save(DesktopSnowSceneryItem.defaults(for: theme)); selectedID = nil }.buttonStyle(.bordered)
+                Button("Reset", systemImage: "arrow.counterclockwise") {
+                    save(DesktopSnowSceneryItem.defaults(for: theme)); selectedID = nil
+                }
+                .buttonStyle(.bordered)
             }
             if let item = selected {
-                HStack(spacing: 12) {
-                    Text(item.kind.title).font(.subheadline.weight(.medium)).frame(width: 72, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(item.kind.title).font(.subheadline.weight(.medium))
                     Slider(value: Binding(get: { item.x }, set: { value in update(item.id) { $0.x = value } }), in: 0.04...0.96).accessibilityLabel("Scenery item horizontal position")
-                    Button("Flip", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") { update(item.id) { $0.flipped.toggle() } }.buttonStyle(.bordered).accessibilityLabel("Flip selected item")
-                    Button(role: .destructive) { save(items.filter { $0.id != item.id }); selectedID = nil } label: { Label("Remove", systemImage: "trash") }.buttonStyle(.bordered).accessibilityLabel("Remove selected item")
+                    HStack {
+                        Button("Flip", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") { update(item.id) { $0.flipped.toggle() } }
+                            .buttonStyle(.bordered).accessibilityLabel("Flip selected item")
+                        Spacer()
+                        Button(role: .destructive) { save(items.filter { $0.id != item.id }); selectedID = nil } label: { Label("Remove", systemImage: "trash") }
+                            .buttonStyle(.bordered).accessibilityLabel("Remove selected item")
+                    }
                 }
             } else {
                 Text("Select an item to adjust its position, flip it, or remove it.").font(.caption).foregroundStyle(.secondary)
@@ -83,7 +102,7 @@ struct DesktopSnowSceneryEditor: View {
             Text("The pet is opt-in. In low-impact mode it stays still.").font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)
-        .frame(width: 456)
+        .frame(minWidth: 320, idealWidth: 456, maxWidth: 560)
         .onAppear { if selectedID == nil { selectedID = items.first?.id } }
     }
 
@@ -109,8 +128,9 @@ struct DesktopSnowSceneryEditor: View {
         dragPreview?.id == item.id ? (dragPreview?.x ?? item.x) : item.x
     }
 
-    private func dragPosition(of item: DesktopSnowSceneryItem, translation: CGFloat) -> Double {
-        min(0.96, max(0.04, item.x + translation / 390))
+    private func dragPosition(of item: DesktopSnowSceneryItem, translation: CGFloat, availableWidth: CGFloat) -> Double {
+        let normalizedTranslation = translation / max(1, availableWidth - scenerySafeInset * 2)
+        return min(0.96, max(0.04, item.x + normalizedTranslation))
     }
 }
 

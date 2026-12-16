@@ -47,10 +47,15 @@ struct NotchAccountConfiguration {
     private var revision = 0
 
     var signInAvailable: Bool { configuration != nil }
+    var googleSignInAvailable: Bool {
+        signInAvailable && Bundle.main.object(forInfoDictionaryKey: "NotchGoogleSignInEnabled") as? Bool != false
+    }
+    var microsoftWorkSignInAvailable: Bool {
+        signInAvailable && (Bundle.main.object(forInfoDictionaryKey: "NotchMicrosoftWorkSignInEnabled") as? Bool == true)
+    }
     var syncAvailable: Bool { configuration?.settingsURL != nil }
     // These are presentation hints, not proof of enrollment or authorization.
     var signInProvider: AccountSignInProvider { AccountSignInProvider(subject: user?.sub ?? "") }
-    var hasEmailPasskeyAccount: Bool { user != nil && signInProvider == .email }
 
     private init() {
         if let config = configuration {
@@ -73,57 +78,43 @@ struct NotchAccountConfiguration {
         }
     }
 
-    func signIn(createAccount: Bool = false, apple: Bool = false, preferPasskey: Bool = false) async {
+    func signIn(with flow: AccountSignInFlow) async {
         guard !busy, user == nil else { return }
-        let flow: AccountSignInFlow = createAccount ? .signUp : (preferPasskey ? .passkey : .standard)
-        await authenticate(flow: flow, apple: apple)
-    }
-
-    func checkPasskeySignIn() async {
-        guard !busy, let user, hasEmailPasskeyAccount else { return }
-        await authenticate(flow: .passkeyCheck, expectedSubject: user.sub)
-    }
-
-    private func authenticate(flow: AccountSignInFlow, apple: Bool = false, expectedSubject: String? = nil) async {
+        guard (flow != .microsoftWork || microsoftWorkSignInAvailable),
+              (flow != .google || googleSignInAvailable) else {
+            message = AccountSettingsError.notConfigured.localizedDescription
+            return
+        }
         guard let config = configuration, let credentials else { message = AccountSettingsError.notConfigured.localizedDescription; return }
         busy = true; signingIn = true; message = nil
         defer { busy = false; signingIn = false; signInAttempt = nil }
         do {
-            // Auth0 owns the password/passkey form. PKCE, state, nonce and ID-token
+            // Auth0 owns the password form. PKCE, state, nonce and ID-token
             // validation are handled by its maintained SDK, not a home-grown flow.
             var login = Auth0.webAuth(clientId: config.clientID, domain: config.domain)
                 .scope("openid profile email offline_access read:settings write:settings")
                 .audience(config.audience)
+                .connection(flow.connection)
                 .useEphemeralSession()
             if !flow.parameters.isEmpty { login = login.parameters(flow.parameters) }
-            if let connection = flow.connection { login = login.connection(connection) }
-            if apple { login = login.connection("apple") }
             if let window = NSApp.keyWindow { login = login.presentationWindow(window) }
             let attempt = AccountSignInAttempt<Credentials> { WebAuthentication.cancel() }
             signInAttempt = attempt
             let result = try await attempt.run { completion in
                 login.start { completion($0.mapError { $0 as any Error }) }
             }
-            // Web Auth validates this ID token before returning. Decode only
-            // that validated result, and compare subjects before changing storage.
+            // The SDK validates this ID token. Check the selected provider before saving it.
             let claims = try decode(jwt: result.idToken)
             guard let profile = UserProfile(json: claims.body) else { throw AccountSettingsError.signedOut }
-            if let expectedSubject,
-               !AccountSignInFlow.matchesExistingAccount(expected: expectedSubject, returned: profile.sub) {
-                throw AccountSignInError.differentAccount
-            }
-            // A new account must never inherit a different account's sync consent.
-            // Reauthentication keeps the existing session if the browser fails.
-            if expectedSubject == nil { try credentials.clear() }
+            guard flow.matchesProvider(of: profile.sub) else { throw AccountSignInError.unexpectedProvider }
+
+            // Keep the previous storage intact until the browser login succeeds.
+            try credentials.clear()
             try credentials.store(credentials: result)
             user = profile
-            if expectedSubject != nil {
-                message = "Account sign-in confirmed. Your local settings and sync choice were kept. If you selected a passkey in the browser, you can use it again without your password."
-            } else {
-                sessionGeneration = UUID()
-                baseline = nil; revision = 0; automaticSync = false; hasSyncBaseline = false
-                message = "Signed in. Choose whether to save this Mac’s appearance or restore your cloud copy."
-            }
+            sessionGeneration = UUID()
+            baseline = nil; revision = 0; automaticSync = false; hasSyncBaseline = false
+            message = "Signed in. Choose whether to save this Mac’s appearance or restore your cloud copy."
         } catch let error as AccountSignInError {
             message = error.localizedDescription
         } catch is CancellationError {
@@ -286,10 +277,13 @@ struct NotchAccountConfiguration {
         }
         guard generation == sessionGeneration else { throw AccountSettingsError.signedOut }
         guard http.statusCode == 200 else {
+            let reason = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
+            if http.statusCode == 400, reason == "invalid_document" {
+                throw AccountSettingsError.serviceDocumentRejected
+            }
             if http.statusCode == 409 { automaticSync = false; throw AccountSettingsError.conflict }
             if http.statusCode == 401 { automaticSync = false; throw AccountSettingsError.signedOut }
-            if http.statusCode == 403,
-               (try? JSONDecoder().decode([String: String].self, from: data))?["error"] == "verify_email" {
+            if http.statusCode == 403, reason == "verify_email" {
                 throw AccountSettingsError.verifyEmail
             }
             throw AccountSettingsError.rejected

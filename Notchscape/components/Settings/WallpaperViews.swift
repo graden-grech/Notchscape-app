@@ -55,16 +55,9 @@ struct WallpaperBrowserView: View {
     private var hasFilters: Bool { favoritesOnly || matchTheme || season != nil || !query.isEmpty }
     // Applying a hidden selection is surprising after changing a search or filter.
     private var choice: Wallpaper? { wallpapers.first { $0.id == selected } }
-    @ViewBuilder var body: some View {
-        if #available(macOS 26.0, *), !performance.lowImpact, !performance.reduceTransparency {
-            GlassEffectContainer(spacing: 4) { browserContent }
-        } else {
-            browserContent
-        }
-    }
-    private var browserContent: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: expanded ? 12 : 8) {
-            navigationControls
+            NotchGlassControlGroup { navigationControls }
             if expanded { options }
             if wallpapers.isEmpty {
                 emptyState
@@ -75,7 +68,7 @@ struct WallpaperBrowserView: View {
                     }.padding(4)
                 }.scrollIndicators(expanded ? .automatic : .hidden)
             }
-            applicationControls
+            NotchGlassControlGroup { applicationControls }
             if expanded {
                 HStack(spacing: 8) {
                     Text("MacScapes · \(wallpapers.count) \(wallpapers.count == 1 ? "wallpaper" : "wallpapers")")
@@ -253,16 +246,11 @@ struct WallpaperBrowserView: View {
             applyButton
         }
     }
-    @ViewBuilder private var applyButton: some View {
-        if #available(macOS 26.0, *), !performance.lowImpact, !performance.reduceTransparency {
-            Button("Apply", action: applySelection).buttonStyle(.glassProminent)
-                .disabled(choice == nil || library.busy)
-                .accessibilityLabel("Apply selected wallpaper")
-        } else {
-            Button("Apply", action: applySelection).buttonStyle(.borderedProminent)
-                .disabled(choice == nil || library.busy)
-                .accessibilityLabel("Apply selected wallpaper")
-        }
+    private var applyButton: some View {
+        Button("Apply", action: applySelection)
+            .notchGlassButton(prominent: true)
+            .disabled(choice == nil || library.busy)
+            .accessibilityLabel("Apply selected wallpaper")
     }
     private func applySelection() { if let choice { library.apply(choice) } }
     private func card(_ wallpaper: Wallpaper) -> some View {
@@ -437,14 +425,24 @@ struct WallpaperSettings: View {
         Form {
             Section {
                 Toggle("Show Wallpapers tab in the notch", isOn: $showTab)
-                Button("Open Wallpaper Library…") { NotchWallpaperWindowController.shared.show() }
+                Button("Open Wallpaper Library…", systemImage: "photo.on.rectangle.angled") {
+                    NotchWallpaperWindowController.shared.show()
+                }
+            } header: {
+                Text("Library")
+            } footer: {
+                Text("Browse collections, save favorites, choose a display, and set up automatic rotation in the library.")
+            }
+            Section {
                 Button("Import MacScapes Favorites") {
                     library.importMacScapesFavorites()
                     importMessage = library.status
                 }
                 if let importMessage { Text(importMessage).font(.caption).foregroundStyle(.secondary) }
-            } header: { Text("Wallpapers") } footer: {
-                Text("Your MacScapes library, built into Notchscape. Collection, favorites, display selection, and optional rotation are managed together in the library. Importing favorites never changes the original app.")
+            } header: {
+                Text("Import")
+            } footer: {
+                Text("Importing favorites leaves your original MacScapes library intact.")
             }
             Section {
                 LabeledContent("Privacy", value: "No analytics or account")

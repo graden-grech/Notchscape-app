@@ -3,7 +3,7 @@ import Foundation
 /// A display hint only. Never use the subject prefix to grant permissions,
 /// establish passkey enrollment, or link identities.
 enum AccountSignInProvider {
-    case email, google, apple, other
+    case email, google, microsoftWork, apple, other
 
     init(subject: String) {
         let parts = subject.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
@@ -11,47 +11,54 @@ enum AccountSignInProvider {
         switch parts[0] {
         case "auth0": self = .email
         case "google-oauth2": self = .google
+        case "waad": self = .microsoftWork
         case "apple": self = .apple
         default: self = .other
         }
     }
 }
 
-/// Only documented Universal Login parameters. A passkey route still lets the
-/// person choose the passkey in Auth0's hosted UI; it never synthesizes WebAuthn.
+/// Explicit connections keep each button on its intended Universal Login route.
 enum AccountSignInFlow {
-    case standard, signUp, passkey, passkeyCheck
+    case google, microsoftWork, email, signUp
 
-    var connection: String? {
+    static let microsoftWorkConnection = "notchscape-microsoft-work"
+
+    var connection: String {
         switch self {
-        case .passkey, .passkeyCheck: "Username-Password-Authentication"
-        case .standard, .signUp: nil
+        case .google: "google-oauth2"
+        case .microsoftWork: Self.microsoftWorkConnection
+        case .email, .signUp: "Username-Password-Authentication"
         }
     }
 
     var parameters: [String: String] {
         switch self {
-        case .standard: [:]
+        case .google, .email: [:]
+        case .microsoftWork: ["prompt": "select_account"]
         case .signUp: ["screen_hint": "signup", "prompt": "login"]
-        case .passkey: ["prompt": "login"]
-        case .passkeyCheck: ["prompt": "login", "max_age": "0"]
         }
     }
 
-    static func matchesExistingAccount(expected: String, returned: String) -> Bool {
-        !expected.isEmpty && expected == returned
+    func matchesProvider(of subject: String) -> Bool {
+        let expected: AccountSignInProvider = switch self {
+        case .google: .google
+        case .microsoftWork: .microsoftWork
+        case .email, .signUp: .email
+        }
+        return AccountSignInProvider(subject: subject) == expected
     }
 }
 
 enum AccountSignInError: LocalizedError {
-    case cancelled, timedOut, alreadyStarted, differentAccount
+    case cancelled, timedOut, alreadyStarted, unexpectedProvider
 
     var errorDescription: String? {
         switch self {
         case .cancelled: "Sign-in was canceled. Your local settings are unchanged."
         case .timedOut: "The sign-in window expired. Please try again; your local settings are unchanged."
         case .alreadyStarted: "A sign-in attempt is already in progress."
-        case .differentAccount: "That sign-in belongs to a different account. Your current account, saved settings and sync choice were kept. Accounts are never linked just because their email addresses match."
+        case .unexpectedProvider: "The browser returned a different sign-in method. Choose your intended sign-in option and try again."
         }
     }
 }

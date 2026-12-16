@@ -82,6 +82,7 @@ enum OptionKeyAction: String, CaseIterable, Identifiable, Defaults.Serializable 
 
 extension Defaults.Keys {
     // Optional local tools. Private content is never stored in Defaults/sync.
+    static let privacyProtectionEnabled = Key<Bool>("privacyProtectionEnabled", default: false)
     static let showToolsTab = Key<Bool>("showToolsTab", default: false)
     static let showComputerConnectTab = Key<Bool>("showComputerConnectTab", default: true)
     static let showHomeAssistantTab = Key<Bool>("showHomeAssistantTab", default: false)

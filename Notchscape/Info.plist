@@ -20,6 +20,8 @@
 	<true/>
 	<key>NotchAccountsEnabled</key>
 	<false/>
+	<key>NotchMicrosoftWorkSignInEnabled</key>
+	<false/>
 	<key>NotchAccountDomain</key>
 	<string>dev-f31y4vcdyhkcfqf0.us.auth0.com</string>
 	<key>NotchAccountClientID</key>
@@ -28,8 +30,6 @@
 	<string>https://notsoboringnotch.app/settings</string>
 	<key>NotchAccountSettingsURL</key>
 	<string>https://notsoboringnotch-settings.notsoboringnotch-settings-service.workers.dev</string>
-	<key>NotchAppleSignInEnabled</key>
-	<false/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

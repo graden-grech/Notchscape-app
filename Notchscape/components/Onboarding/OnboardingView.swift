@@ -54,7 +54,9 @@ struct OnboardingView: View {
                 }, onOptionalAccess: { step = .optionalAccess })
             }
         }
-        .frame(width: 400, height: 600)
+        // Let the setup window adapt to the selected step and macOS text size.
+        // The AppKit window supplies a sensible initial and minimum size.
+        .frame(minWidth: 420, idealWidth: 480, minHeight: 560, idealHeight: 700)
         .tint(.effectiveAccent)
         .toggleStyle(CompactSwitchToggleStyle())
         .controlSize(.regular)

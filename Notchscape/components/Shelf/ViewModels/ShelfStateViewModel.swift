@@ -16,6 +16,8 @@ final class ShelfStateViewModel: ObservableObject {
     }
 
     @Published var isLoading: Bool = false
+    @Published private(set) var filePickerOpen = false
+    private var filePicker: NSOpenPanel?
 
     var isEmpty: Bool { items.isEmpty }
 
@@ -76,6 +78,34 @@ final class ShelfStateViewModel: ObservableObject {
         }
     }
 
+
+    func chooseFiles() {
+        guard WorkspaceAccess.privateToolsAllowed, !filePickerOpen else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Add to Shelf"
+        panel.prompt = "Add"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+
+        filePicker = panel
+        filePickerOpen = true
+        SharingStateManager.shared.beginInteraction()
+        NSApp.activate()
+        panel.begin { [weak self] response in
+            defer {
+                self?.filePicker = nil
+                self?.filePickerOpen = false
+                SharingStateManager.shared.endInteraction()
+            }
+            guard let self, response == .OK, WorkspaceAccess.privateToolsAllowed else { return }
+            add(panel.urls.compactMap { ShelfDropService.fileItem(for: $0) })
+        }
+    }
+
+    func cancelFilePicker() {
+        filePicker?.cancel(nil)
+    }
 
     func load(_ providers: [NSItemProvider]) {
         guard !providers.isEmpty else { return }

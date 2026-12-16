@@ -19,8 +19,8 @@ struct ThemeSettingsBackground: View {
         ZStack {
             LiquidGlassSettingsBackground()
             if isThemed && !performance.reduceTransparency && contrast != .increased && !performance.lowImpact {
-                LinearGradient(colors: [accent.opacity(0.075), .clear],
-                               startPoint: .topTrailing, endPoint: .bottomLeading)
+                LinearGradient(colors: [accent.opacity(0.04), .clear],
+                               startPoint: .top, endPoint: .center)
             }
         }
         .allowsHitTesting(false)

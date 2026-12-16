@@ -18,16 +18,19 @@ let weatherHomeOpenNotchSize: CGSize = .init(width: 768, height: 190)
 // The transparent NSWindow stays at the maximum size; the visible notch is
 // sized independently so it can animate back to the original width.
 let openNotchSize: CGSize = .init(width: weatherHomeOpenNotchSize.width + 288, height: weatherHomeOpenNotchSize.height)
-let windowSize: CGSize = .init(width: openNotchSize.width, height: openNotchSize.height + shadowPadding)
+private let usageDashboardOpenHeight: CGFloat = 230
+let windowSize: CGSize = .init(width: openNotchSize.width, height: usageDashboardOpenHeight + shadowPadding)
 let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 19, bottom: 24), closed: (top: 6, bottom: 14))
 
-@MainActor func getOpenNotchSize() -> CGSize {
+@MainActor func getOpenNotchSize(for view: NotchViews = .home) -> CGSize {
     let hidden = Defaults[.hiddenHomeWidgets]
     let base = Defaults[.weatherEnabled] && !Defaults[.weatherOnLiveTab] && !hidden.contains(.weather)
         ? weatherHomeOpenNotchSize
         : standardOpenNotchSize
     let quickActionsWidth: CGFloat = !Defaults[.quickActions].isEmpty && !hidden.contains(.quickActions) ? 144 : 0
-    return CGSize(width: base.width + (Defaults[.appTheme].reservesHomeArtworkSpace ? 144 : 0) + quickActionsWidth, height: base.height)
+    let showsUsage = view == .system || (view == .live && Defaults[.agentUsageEnabled])
+    return CGSize(width: base.width + (Defaults[.appTheme].reservesHomeArtworkSpace ? 144 : 0) + quickActionsWidth,
+                  height: showsUsage ? usageDashboardOpenHeight : base.height)
 }
 
 enum MusicPlayerImageSizes {

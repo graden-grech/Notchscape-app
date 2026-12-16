@@ -20,14 +20,14 @@ sealed record ThemePalette(
 
 static class Theme {
     static readonly ThemePalette DarkPalette = new(
-        Color.FromArgb(15, 15, 19), Color.FromArgb(25, 25, 31), Color.FromArgb(39, 39, 47), Color.FromArgb(54, 54, 64),
-        Color.FromArgb(14, 20, 30), Color.FromArgb(52, 67, 89), Color.FromArgb(37, 48, 65), Color.FromArgb(244, 247, 252),
-        Color.FromArgb(160, 171, 190), Color.FromArgb(106, 121, 145), Color.FromArgb(72, 140, 255), Color.FromArgb(55, 211, 193),
+        Color.FromArgb(32, 32, 32), Color.FromArgb(43, 43, 43), Color.FromArgb(50, 50, 50), Color.FromArgb(61, 61, 61),
+        Color.FromArgb(30, 30, 30), Color.FromArgb(88, 88, 88), Color.FromArgb(57, 57, 57), Color.FromArgb(248, 248, 248),
+        Color.FromArgb(198, 198, 198), Color.FromArgb(151, 151, 151), Color.FromArgb(96, 205, 255), Color.FromArgb(55, 211, 193),
         Color.FromArgb(86, 220, 156), Color.FromArgb(247, 190, 87), Color.FromArgb(247, 112, 128));
     static readonly ThemePalette LightPalette = new(
-        Color.FromArgb(242, 244, 248), Color.FromArgb(255, 255, 255), Color.FromArgb(248, 250, 253), Color.FromArgb(235, 240, 247),
-        Color.FromArgb(247, 249, 252), Color.FromArgb(190, 200, 215), Color.FromArgb(220, 226, 235), Color.FromArgb(27, 34, 46),
-        Color.FromArgb(84, 98, 119), Color.FromArgb(111, 124, 144), Color.FromArgb(42, 111, 225), Color.FromArgb(0, 137, 129),
+        Color.FromArgb(243, 243, 243), Color.FromArgb(255, 255, 255), Color.FromArgb(249, 249, 249), Color.FromArgb(232, 232, 232),
+        Color.FromArgb(252, 252, 252), Color.FromArgb(170, 170, 170), Color.FromArgb(224, 224, 224), Color.FromArgb(29, 29, 29),
+        Color.FromArgb(76, 76, 76), Color.FromArgb(105, 105, 105), Color.FromArgb(0, 95, 184), Color.FromArgb(0, 137, 129),
         Color.FromArgb(23, 145, 91), Color.FromArgb(165, 106, 12), Color.FromArgb(202, 61, 79));
     static readonly ThemePalette AutumnPalette = DarkPalette with {
         Window = Color.FromArgb(18, 15, 19), Surface = Color.FromArgb(27, 23, 28), SurfaceRaised = Color.FromArgb(37, 31, 37),
@@ -135,60 +135,39 @@ static class Theme {
     }
 }
 
-sealed class AppearancePicker : Control {
-    readonly ContextMenuStrip menu = new() { ShowImageMargin = false, ShowCheckMargin = true };
+sealed class AppearancePicker : ComboBox {
     public Action<AppearanceMode>? Changed;
 
     public AppearancePicker() {
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
-            ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-        Cursor = Cursors.Hand;
-        TabStop = true;
-        AccessibleName = "Appearance theme";
-        AccessibleDescription = "Choose System, Light, Dark, Autumn, Winter, or Holiday appearance";
-        Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-        menu.Font = new Font("Segoe UI", 9f);
-        menu.Renderer = new ThemeMenuRenderer();
-        foreach (var value in Enum.GetValues<AppearanceMode>()) {
-            var item = new ToolStripMenuItem(ModeLabel(value)) { Tag = value, CheckOnClick = false };
-            item.Click += (_, _) => { Changed?.Invoke(value); Invalidate(); };
-            menu.Items.Add(item);
-        }
+        DropDownStyle = ComboBoxStyle.DropDownList;
+        FlatStyle = FlatStyle.Flat;
+        DrawMode = DrawMode.OwnerDrawFixed;
+        AccessibleName = "App theme";
+        Items.AddRange(Enum.GetNames<AppearanceMode>());
+        SelectionChangeCommitted += (_, _) => Changed?.Invoke((AppearanceMode)SelectedIndex);
     }
 
-    static string ModeLabel(AppearanceMode value) => value switch {
-        AppearanceMode.System => "System",
-        AppearanceMode.Light => "Light",
-        AppearanceMode.Dark => "Dark",
-        AppearanceMode.Autumn => "Autumn",
-        AppearanceMode.Winter => "Winter",
-        AppearanceMode.Holiday => "Holiday",
-        _ => value.ToString()
-    };
-
-    void OpenMenu() {
-        foreach (ToolStripMenuItem item in menu.Items) item.Checked = (AppearanceMode)item.Tag! == Theme.Mode;
-        menu.Show(this, new Point(0, Height), ToolStripDropDownDirection.BelowRight);
+    public void RefreshTheme() {
+        SelectedIndex = (int)Theme.Mode;
+        BackColor = Theme.Input;
+        ForeColor = Theme.Text;
     }
 
-    protected override void OnMouseClick(MouseEventArgs e) { Focus(); OpenMenu(); base.OnMouseClick(e); }
-    protected override void OnKeyDown(KeyEventArgs e) {
-        if (e.KeyCode is Keys.Enter or Keys.Space or Keys.Down) { OpenMenu(); e.Handled = true; }
-        base.OnKeyDown(e);
-    }
-    protected override void OnPaint(PaintEventArgs e) {
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var rect = new RectangleF(.5f, .5f, Width - 1, Height - 1);
-        using var path = Theme.Rounded(rect, Height / 2f);
-        using var fill = new SolidBrush(Theme.SurfaceRaised);
-        using var border = new Pen(Focused ? Theme.Blue : Theme.BorderSoft, Focused ? 1.5f : 1f);
-        e.Graphics.FillPath(fill, path);
-        e.Graphics.DrawPath(border, path);
-        TextRenderer.DrawText(e.Graphics, $"{ModeLabel(Theme.Mode)}  ▾", Font, Rectangle.Round(rect), Theme.Text,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+    protected override void OnDrawItem(DrawItemEventArgs e) {
+        if (e.Index < 0) return;
+        var selected = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+        var background = SystemInformation.HighContrast
+            ? (selected ? SystemColors.Highlight : SystemColors.Window)
+            : (selected ? Theme.SurfaceHover : Theme.Input);
+        var foreground = SystemInformation.HighContrast
+            ? (selected ? SystemColors.HighlightText : SystemColors.WindowText) : Theme.Text;
+        using var brush = new SolidBrush(background);
+        e.Graphics.FillRectangle(brush, e.Bounds);
+        TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), e.Font ?? Font, e.Bounds, foreground,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        e.DrawFocusRectangle();
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) menu.Dispose(); base.Dispose(disposing); }
 }
 
 sealed class ThemeMenuRenderer : ToolStripProfessionalRenderer {
@@ -246,7 +225,7 @@ sealed class BrandMark : Control {
     }
 }
 
-enum ButtonKind { Primary, Secondary, Quiet }
+enum ButtonKind { Primary, Secondary, Navigation }
 
 sealed class ModernButton : Button {
     bool hot;
@@ -254,13 +233,18 @@ sealed class ModernButton : Button {
     [DefaultValue(ButtonKind.Secondary)]
     public ButtonKind Kind { get; set; } = ButtonKind.Secondary;
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string? NavigationIcon { get; init; }
+    [DefaultValue(false)]
+    public bool IsCurrentPage { get; set; }
+
     public ModernButton() {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;
         UseVisualStyleBackColor = false;
         Cursor = Cursors.Hand;
-        Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        Font = new Font("Segoe UI", 9.5f);
         ForeColor = Theme.Text;
         TabStop = true;
     }
@@ -275,16 +259,16 @@ sealed class ModernButton : Button {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         e.Graphics.Clear(Parent?.BackColor ?? Theme.Window);
         var rect = new RectangleF(1, 1, Width - 3, Height - 3);
-        using var path = Theme.Rounded(rect, 14);
+        using var path = Theme.Rounded(rect, 6);
 
         Color fill;
         Color border;
         if (Kind == ButtonKind.Primary) {
             fill = Theme.Blue;
             border = Theme.Blue;
-        } else if (Kind == ButtonKind.Quiet) {
-            fill = Theme.Surface;
-            border = Theme.BorderSoft;
+        } else if (Kind == ButtonKind.Navigation) {
+            fill = hot || IsCurrentPage ? Theme.SurfaceHover : Theme.Window;
+            border = fill;
         } else {
             fill = Theme.SurfaceRaised;
             border = Theme.Border;
@@ -293,19 +277,27 @@ sealed class ModernButton : Button {
         if (pressed) fill = Theme.Mix(fill, Color.Black, .13f);
         if (!Enabled) { fill = Theme.Mix(fill, Theme.Window, .45f); border = Theme.BorderSoft; }
 
-        if (Kind == ButtonKind.Primary) {
-            using var brush = new LinearGradientBrush(rect, Theme.Mix(fill,Color.White,.09f),Theme.Mix(fill,Color.Black,.08f),90f);
-            e.Graphics.FillPath(brush, path);
-        } else {
-            using var brush = new LinearGradientBrush(rect, Theme.Mix(fill,Color.White,.09f),Theme.Mix(fill,Color.Black,.08f),90f);
-            e.Graphics.FillPath(brush, path);
-        }
+        using var brush = new SolidBrush(fill);
+        e.Graphics.FillPath(brush, path);
         using var pen = new Pen(Focused ? Theme.Blue : border, Focused ? 1.6f : 1f);
         e.Graphics.DrawPath(pen, path);
 
         var textColor = Enabled ? (Kind == ButtonKind.Primary ? Theme.PrimaryText : Theme.Text) : Theme.Subtle;
-        TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, textColor,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        var textBounds = ClientRectangle;
+        var alignment = TextFormatFlags.HorizontalCenter;
+        if (NavigationIcon is not null) {
+            if (IsCurrentPage) {
+                using var indicator = new SolidBrush(Theme.Blue);
+                e.Graphics.FillRectangle(indicator, 2, (Height - 16) / 2, 3, 16);
+            }
+            using var iconFont = new Font("Segoe MDL2 Assets", 11f);
+            TextRenderer.DrawText(e.Graphics, NavigationIcon, iconFont, new Rectangle(12, 0, 24, Height), textColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            textBounds = new Rectangle(43, 0, Math.Max(1, Width - 51), Height);
+            alignment = TextFormatFlags.Left;
+        }
+        TextRenderer.DrawText(e.Graphics, Text, Font, textBounds, textColor,
+            alignment | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
     }
 }
 
@@ -414,11 +406,12 @@ sealed class StatusPill : Control {
 }
 
 sealed class StatusBanner : Control {
-    string message = "Starting ScreenBridge…";
+    string message = "Starting Computer Connect…";
     Color tone = Theme.Subtle;
 
     public void Set(string text, Color color) {
         message = text;
+        AccessibleName = text;
         tone = color;
         Invalidate();
     }
@@ -439,9 +432,8 @@ sealed class StatusBanner : Control {
         using var border = new Pen(Theme.BorderSoft, 1);
         e.Graphics.FillPath(fill, path);
         e.Graphics.DrawPath(border, path);
-        using var barPath = Theme.Rounded(new RectangleF(10, 9, 4, Height - 18), 2);
         using var accent = new SolidBrush(tone);
-        e.Graphics.FillPath(accent, barPath);
+        e.Graphics.FillEllipse(accent, 13, (Height - 8) / 2, 8, 8);
         TextRenderer.DrawText(e.Graphics, message, Font, new Rectangle(27, 0, Width - 42, Height), Theme.Text,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
     }
@@ -984,7 +976,7 @@ sealed class MainForm : Form {
     }
     void UpdateTray() {
         if(nowPlayingItem!=null){nowPlayingItem.Visible=featureReady && peerNowPlaying;nowPlayingItem.Text=string.IsNullOrEmpty(macTrack)?"Mac: Not playing":macTrack;}
-        if(connectionTray!=null) connectionTray.Text=featureReady ? (macBattery.HasValue ? $"ScreenBridge: Connected | Mac battery {macBattery.Value}%" : "ScreenBridge: Connected") : "ScreenBridge: Waiting for Mac";
+        if(connectionTray!=null) connectionTray.Text=featureReady ? (macBattery.HasValue ? $"Computer Connect: Connected | Mac battery {macBattery.Value}%" : "Computer Connect: Connected") : "Computer Connect: Waiting for Mac";
     }
     void FeatureTick() {
         if(!featureReady || !inputActive || link is not Link current)return;
@@ -1277,20 +1269,20 @@ sealed class MainForm : Form {
         Text = "Notchscape - Computer Connect";
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         ClientSize = new Size(948, 682);
-        MinimumSize = MaximumSize = new Size(964, 721);
+        MinimumSize = new Size(964, 540);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Theme.Window;
         ForeColor = Theme.Text;
         Font = new Font("Segoe UI", 9.5f);
-        FormBorderStyle = FormBorderStyle.FixedSingle; Shown += (_,_) => { try { int corner=2; DwmSetWindowAttribute(Handle,33,ref corner,4); int backdrop=2; DwmSetWindowAttribute(Handle,38,ref backdrop,4); } catch {} };
-        MaximizeBox = false;
+        FormBorderStyle = FormBorderStyle.Sizable;
+        Shown += (_, _) => ApplyWindowAppearance();
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96, 96);
         DoubleBuffered = true;
         KeyPreview = true;
         ShowInTaskbar = false;
         var trayMenu = new ContextMenuStrip {Renderer=new ThemeMenuRenderer()};
-        var tray = new NotifyIcon { Icon = Icon ?? SystemIcons.Application, Text = "ScreenBridge", Visible = true, ContextMenuStrip = trayMenu };
+        var tray = new NotifyIcon { Icon = Icon ?? SystemIcons.Application, Text = "Notchscape Computer Connect", Visible = true, ContextMenuStrip = trayMenu };
         connectionTray=tray; UpdateTray();
         bool exiting = false;
         void OpenWindow() { Show(); WindowState = FormWindowState.Normal; Activate(); }
@@ -1306,30 +1298,37 @@ sealed class MainForm : Form {
         FormClosed += (_, _) => { tray.Visible = false; tray.Dispose(); trayMenu.Dispose(); };
 
 
-        var sidebar = new RoundedPanel { Bounds = new Rectangle(8, 8, 184, 612), Radius=22, BackColor = Theme.Surface };
+        var sidebar = new Panel {
+            Bounds = new Rectangle(12, 8, 184, 656), BackColor = Theme.Window,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Bottom
+        };
         Controls.Add(sidebar);
-        sidebar.Controls.Add(new BrandMark { Bounds = new Rectangle(20, 22, 30, 30) });
-        sidebar.Controls.Add(NewLabel("Notchscape", 12f, FontStyle.Bold, new Rectangle(57, 20, 125, 34), Theme.Text));
-        sidebar.Controls.Add(NewLabel("COMPUTER CONNECT", 8f, FontStyle.Regular, new Rectangle(18, 76, 160, 20), Theme.Muted));
+        sidebar.Controls.Add(new BrandMark { Bounds = new Rectangle(14, 20, 26, 26) });
+        sidebar.Controls.Add(NewLabel("Notchscape", 12f, FontStyle.Bold, new Rectangle(49, 15, 125, 34), Theme.Text));
         var pages = new Panel[4];
         var nav = new ModernButton[4];
         string[] pageNames = ["Devices", "Connection", "Appearance", "Settings"];
         string[] glyphs = ["\uE7F4", "\uE968", "\uE790", "\uE713"];
         for (int i = 0; i < pages.Length; i++) {
             int index = i;
-            pages[i] = new Panel { Bounds = new Rectangle(196, 0, 752, 620), BackColor = Theme.Window, Visible = false };
+            pages[i] = new Panel {
+                Bounds = new Rectangle(196, 0, 752, 616), BackColor = Theme.Window, Visible = false,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Bottom | AnchorStyles.Right,
+                AutoScroll = true
+            };
             Controls.Add(pages[i]);
-            var icon = new Label { Text = glyphs[i], Font = new Font("Segoe MDL2 Assets", 12f), ForeColor = Theme.Muted, BackColor = Color.Transparent, Bounds = new Rectangle(22, 110 + i * 46, 26, 36), TextAlign = ContentAlignment.MiddleCenter };
-            sidebar.Controls.Add(icon);
-            nav[i] = new ModernButton { Text = pageNames[i], Bounds = new Rectangle(47, 110 + i * 46, 128, 38), Kind = ButtonKind.Quiet };
+            nav[i] = new ModernButton {
+                Text = pageNames[i], Bounds = new Rectangle(4, 72 + i * 43, 172, 39),
+                Kind = ButtonKind.Navigation, NavigationIcon = glyphs[i]
+            };
             nav[i].Click += (_, _) => ShowPage(index);
-            icon.Click += (_, _) => ShowPage(index);
             sidebar.Controls.Add(nav[i]);
         }
         void ShowPage(int index) {
             for (int i = 0; i < pages.Length; i++) {
                 pages[i].Visible = i == index;
-                nav[i].Kind = i == index ? ButtonKind.Primary : ButtonKind.Quiet;
+                nav[i].IsCurrentPage = i == index;
+                nav[i].AccessibleDescription = i == index ? "Current page" : null;
                 nav[i].Invalidate();
             }
         }
@@ -1339,12 +1338,22 @@ sealed class MainForm : Form {
             LabelAt(page, title, 23f, new Rectangle(30, 21, 680, 43), true);
             LabelAt(page, subtitle, 10f, new Rectangle(32, 65, 680, 30));
         }
-        sidebar.Controls.Add(NewLabel("Notchscape for Windows", 8f, FontStyle.Regular, new Rectangle(16, 553, 170, 30), Theme.Muted));
-        statusPill.Bounds = new Rectangle(15, 510, 165, 32);
+        void GroupSettings(Panel page, int top, int height, params Control[] controls) {
+            var card = new RoundedPanel { Bounds = new Rectangle(24, top, 704, height), Radius = 8 };
+            foreach (var control in controls) {
+                var location = control.Location;
+                control.Location = new Point(location.X - card.Left, location.Y - card.Top);
+                if (control.BackColor == Theme.Window) control.BackColor = Theme.Surface;
+                card.Controls.Add(control);
+            }
+            page.Controls.Add(card);
+        }
+        statusPill.Bounds = new Rectangle(4, 614, 165, 32);
+        statusPill.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
         sidebar.Controls.Add(statusPill);
 
         var devices = pages[0];
-        Heading(devices, "Computer Connect", "One workspace. Your Mac and Windows, together.");
+        Heading(devices, "Devices", "Arrange your displays and choose where the pointer crosses.");
         layout.Bounds = new Rectangle(32, 112, 688, 320);
         layout.WindowsDisplays = windowsDisplays;
         layout.SelectedWindowsDisplay = DefaultDisplay(windowsDisplays, Opposite(layout.Side));
@@ -1407,7 +1416,7 @@ sealed class MainForm : Form {
         connection.Controls.Add(reset);
         var forget = new ModernButton { Text = "Forget trusted Mac", Kind = ButtonKind.Secondary, Bounds = new Rectangle(32, 468, 220, 40) };
         forget.Click += (_, _) => {
-            if (MessageBox.Show(this, "Forget saved pairing credentials?", "ScreenBridge", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            if (MessageBox.Show(this, "Forget saved pairing credentials?", "Computer Connect", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             link?.Dispose();
             try { File.Delete(TrustFile); trustedKey = LoadTrust(); RotatePairingCode(); SetStatus("Trusted pairing revoked"); }
             catch (Exception e) { SetStatus("Could not revoke pairing: " + e.Message, true); }
@@ -1420,36 +1429,19 @@ sealed class MainForm : Form {
         shareWindowButton.Click+=(_,_)=>shareMenu.Show(shareWindowButton,new Point(0,shareWindowButton.Height));
         connection.Controls.Add(shareWindowButton);
 
+        GroupSettings(connection, 107, 136, connection.Controls.Cast<Control>().Where(control => control.Top is >= 115 and < 240).ToArray());
+        GroupSettings(connection, 248, 144, connection.Controls.Cast<Control>().Where(control => control.Top is >= 256 and < 390).ToArray());
+        GroupSettings(connection, 402, 114, listen, reset, forget, shareWindowButton);
+
         var appearancePage = pages[2];
-        Heading(appearancePage, "Appearance", "Choose a theme for ScreenBridge. Your choice is saved automatically.");
-        appearance.Bounds = new Rectangle(32, 113, 215, 36);
+        Heading(appearancePage, "Appearance", "Choose how Computer Connect looks.");
+        LabelAt(appearancePage, "App theme", 11f, new Rectangle(42, 120, 255, 27), true);
+        LabelAt(appearancePage, "Choose System to follow Windows, or select a theme.", 9.5f, new Rectangle(42, 149, 385, 28));
+        appearance.Bounds = new Rectangle(475, 137, 230, 32);
+        appearance.RefreshTheme();
         appearance.Changed = mode => { Theme.SetMode(mode); SaveAppearanceMode(mode); };
         appearancePage.Controls.Add(appearance);
-        string[] themeNames = ["System", "Light", "Dark", "Autumn", "Winter", "Holiday"];
-        Color[] previewBacks = [Color.FromArgb(210,215,224), Color.FromArgb(244,246,249), Color.FromArgb(23,29,39), Color.FromArgb(48,35,33), Color.FromArgb(23,43,64), Color.FromArgb(29,51,43)];
-        Color[] previewAccents = [Color.SteelBlue, Color.RoyalBlue, Color.CornflowerBlue, Color.Peru, Color.LightSkyBlue, Color.IndianRed];
-        for (int i = 0; i < themeNames.Length; i++) {
-            int index = i;
-            int x = 32 + (i % 3) * 233, y = 173 + (i / 3) * 172;
-            var preview = new Panel { Bounds = new Rectangle(x, y, 216, 112), BackColor = previewBacks[i], Cursor = Cursors.Hand };
-            preview.Paint += (_, e) => {
-                using var b = new SolidBrush(previewAccents[index]);
-                using var border = new Pen(Theme.Border, 1);
-                e.Graphics.DrawRectangle(border, 0, 0, preview.Width - 1, preview.Height - 1);
-                e.Graphics.FillRectangle(b, 16, 17, 43, 6);
-                e.Graphics.FillRectangle(b, 16, 35, 23, 5);
-                e.Graphics.FillRectangle(b, 16, 47, 23, 5);
-                e.Graphics.FillRectangle(b, 70, 25, 53, 39);
-                e.Graphics.FillRectangle(b, 130, 25, 60, 39);
-                e.Graphics.FillRectangle(b, 130, 80, 60, 14);
-            };
-            var select = new ModernButton { Text = themeNames[i], Bounds = new Rectangle(x, y + 117, 216, 32), Kind = ButtonKind.Secondary };
-            void SelectTheme() { var mode = (AppearanceMode)index; Theme.SetMode(mode); SaveAppearanceMode(mode); }
-            preview.Click += (_, _) => SelectTheme();
-            select.Click += (_, _) => SelectTheme();
-            appearancePage.Controls.Add(preview);
-            appearancePage.Controls.Add(select);
-        }
+        GroupSettings(appearancePage, 108, 84, appearancePage.Controls.Cast<Control>().Where(control => control.Top >= 108).ToArray());
 
         var settings = pages[3];
         settings.AutoScroll=true;settings.AutoScrollMinSize=new Size(0,790);
@@ -1511,7 +1503,10 @@ sealed class MainForm : Form {
         dragHandle.MouseDown+=(_,e)=>{if(e.Button==MouseButtons.Left && preparedDragPath!=null && dragHandle.Enabled){dragToken=Guid.NewGuid();input?.ArmFileDrag(dragToken.Value);}};
         settings.Controls.AddRange([prepareDragButton,dragHandle]);
         UpdateTransfer();
+        GroupSettings(settings, 107, 122, settings.Controls.Cast<Control>().Where(control => control.Top is >= 115 and < 228).ToArray());
+        GroupSettings(settings, 248, 464, settings.Controls.Cast<Control>().Where(control => control.Top >= 250).ToArray());
         status.Bounds = new Rectangle(208, 628, 728, 42);
+        status.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
         Controls.Add(status);
         ShowPage(0);
         Shown += (_, _) => {
@@ -1678,7 +1673,7 @@ sealed class MainForm : Form {
             var saved = File.ReadAllText(AppearanceFile).Trim();
             if (Enum.TryParse<AppearanceMode>(saved, ignoreCase: true, out var mode) && Enum.IsDefined(mode)) return mode;
         } catch { }
-        return AppearanceMode.Dark;
+        return AppearanceMode.System;
     }
 
     void SaveAppearanceMode(AppearanceMode mode) {
@@ -1691,10 +1686,27 @@ sealed class MainForm : Form {
     void ApplyAppearance() {
         if (IsDisposed || !IsHandleCreated) return;
         Theme.ApplyTo(this);
-        appearance.Invalidate();
+        ApplyWindowAppearance();
+        appearance.RefreshTheme();
         status.ApplyTheme();
         statusPill.ApplyTheme();
         layout.Invalidate();
+    }
+
+    void ApplyWindowAppearance() {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
+        const int useImmersiveDarkMode = 20, cornerPreference = 33, captionColor = 35, captionTextColor = 36, backdropType = 38;
+        var contrast = SystemInformation.HighContrast;
+        var dark = !contrast && Theme.Window.GetBrightness() < .5f ? 1 : 0;
+        var rounded = 2;
+        var mica = contrast ? 1 : 2;
+        var caption = contrast ? -1 : ColorTranslator.ToWin32(Theme.Window);
+        var captionText = contrast ? -1 : ColorTranslator.ToWin32(Theme.Text);
+        DwmSetWindowAttribute(Handle, useImmersiveDarkMode, ref dark, sizeof(int));
+        DwmSetWindowAttribute(Handle, cornerPreference, ref rounded, sizeof(int));
+        DwmSetWindowAttribute(Handle, captionColor, ref caption, sizeof(int));
+        DwmSetWindowAttribute(Handle, captionTextColor, ref captionText, sizeof(int));
+        DwmSetWindowAttribute(Handle, backdropType, ref mica, sizeof(int));
     }
 
     void OnSystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) {
@@ -1762,9 +1774,12 @@ sealed class MainForm : Form {
             while (remoteInputBuffer.TryDequeue(out var item, out _) && item != null) {
                 if (link != item.Session || !inputActive || sessionLocked) continue;
                 try {
-                    var message = item.IsMove
-                        ? JsonSerializer.SerializeToElement(new { type = "move", dx = item.Dx, dy = item.Dy })
-                        : item.Message;
+                    var message = item.Message;
+                    if (item.IsMove) {
+                        message = item.SessionEpoch is long epoch
+                            ? JsonSerializer.SerializeToElement(new { type = "move", dx = item.Dx, dy = item.Dy, sessionEpoch = epoch })
+                            : JsonSerializer.SerializeToElement(new { type = "move", dx = item.Dx, dy = item.Dy });
+                    }
                     var messageType = message.GetProperty("type").GetString();
                     if (messageType == "displays") {
                         var displays = ParseDisplays(message);

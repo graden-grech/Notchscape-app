@@ -14,7 +14,10 @@ const { privateKey, publicKey } = await generateKeyPair('RS256');
 const jwk = await exportJWK(publicKey);
 const keys = createLocalJWKSet({ keys: [{ ...jwk, kid: 'test', alg: 'RS256' }] });
 const service = createService((token, _remoteKeys, options) => jwtVerify(token, keys, options));
-const document = { schemaVersion: 1, values: { appTheme: 'christmas', showBatteryPercentage: true } };
+const document = { schemaVersion: 1, values: {
+  appTheme: 'christmas', showBatteryPercentage: true,
+  seasonalEaster: true, seasonalSpring: false, seasonalSummer: true,
+} };
 async function token(sub = 'auth0|alice', extra = {}, options = {}) {
   return new SignJWT({ azp: client, scope: 'read:settings write:settings',
     'https://notsoboringnotch.app/email_verified': true, ...extra })

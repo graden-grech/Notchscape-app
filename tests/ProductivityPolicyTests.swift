@@ -92,6 +92,38 @@ struct ProductivityPolicyTests {
         check(AgentUsageReading.decode(["total_tokens": -1], provider: "T", now: now, source: "Test") == nil, "Negative tokens rejected")
         check(AgentUsageReading.decode(["remaining_percent": 40, "resets_at": 1], provider: "T", now: now, source: "Test")?.resetsAt == nil, "Expired reset hidden")
         check(AgentUsageReading.decode(["prompt": "15% left"], provider: "T", now: now, source: "Test") == nil, "Never guess numeric usage from prompt text")
+        let futureEpoch = now.addingTimeInterval(7_200).timeIntervalSince1970
+        let codexWindows: [String: Any] = ["rateLimits": [
+            "primary": ["usedPercent": 35, "windowDurationMins": 300],
+            "secondary": ["usedPercent": 100, "windowDurationMins": 10_080, "resetsAt": futureEpoch]
+        ]]
+        let codexReading = AgentUsageReading.decode(codexWindows, provider: "Codex", now: now, source: "Fixture")
+        check(codexReading?.remainingPercent == 65 && codexReading?.primaryWindowMinutes == 300,
+              "Codex primary quota and duration are separate from token counts")
+        check(codexReading?.secondaryRemainingPercent == 0 && codexReading?.secondaryWindowMinutes == 10_080
+              && codexReading?.secondaryResetsAt == Date(timeIntervalSince1970: futureEpoch),
+              "Codex secondary quota preserves zero and its own reset")
+        let claudeWindows: [String: Any] = ["rate_limits": [
+            "five_hour": ["used_percentage": 24.5, "resets_at": futureEpoch],
+            "seven_day": ["used_percentage": 62]
+        ]]
+        let claudeReading = AgentUsageReading.decode(claudeWindows, provider: "Claude Code", now: now, source: "Fixture")
+        check(claudeReading?.remainingPercent == 75.5 && claudeReading?.primaryWindowMinutes == 300
+              && claudeReading?.resetsAt == Date(timeIntervalSince1970: futureEpoch),
+              "Claude Code status line supplies a five-hour limit")
+        check(claudeReading?.secondaryRemainingPercent == 38 && claudeReading?.secondaryWindowMinutes == 10_080
+              && claudeReading?.secondaryResetsAt == nil, "Claude Code weekly limit reports only supplied fields")
+        let secondaryOnly: [String: Any] = ["rate_limits": ["seven_day": ["used_percentage": 60]]]
+        let secondaryReading = AgentUsageReading.decode(secondaryOnly, provider: "Claude Code", now: now, source: "Fixture")
+        check(secondaryReading?.remainingPercent == nil && secondaryReading?.secondaryRemainingPercent == 40,
+              "Secondary-only reading keeps the primary limit unknown")
+        let tokenReading = AgentUsageReading.decode(
+            ["usage": ["remaining_tokens": 0, "total_tokens": 47_000]], provider: "Test", now: now, source: "Fixture"
+        )
+        check(tokenReading?.remainingTokens == 0 && tokenReading?.tokens == 47_000, "Zero tokens left is an explicit count")
+        check(reading.remainingTokens == nil, "Percent and total usage cannot supply a remaining token count")
+        check(AgentUsageReading.decode(["remaining_tokens": 12.5], provider: "Test", now: now, source: "Fixture") == nil,
+              "Fractional remaining token counts are invalid")
         print("PASS: \(count) local tools and usage policy checks")
     }
 }

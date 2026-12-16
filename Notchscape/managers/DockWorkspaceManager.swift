@@ -14,6 +14,7 @@ final class DockWorkspaceManager: NSObject, ObservableObject, NSWindowDelegate {
     static let shared = DockWorkspaceManager()
     @Published private(set) var layout = DockWorkspaceLayout()
     @Published private(set) var isVisible = false
+    @Published var quickLaunchPresented = false
     @Published private(set) var currentDate = Date()
     @Published private(set) var isLayoutReadOnly = false
     @Published var errorMessage: String?
@@ -109,10 +110,28 @@ final class DockWorkspaceManager: NSObject, ObservableObject, NSWindowDelegate {
         isVisible = true; configureProviders(); panel?.makeKeyAndOrderFront(nil)
     }
 
+    /// Opens the existing wheel from its global shortcut without changing the
+    /// optional Workspace setting or bypassing its privacy/presentation gates.
+    func showQuickLaunch() {
+        start()
+        guard Defaults[.dockWorkspaceEnabled], privacy.permitsDisplay else { return }
+        if isVisible {
+            quickLaunchPresented = true
+            return
+        }
+
+        show()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, isVisible, privacy.permitsDisplay else { return }
+            quickLaunchPresented = true
+        }
+    }
+
     /// Closing is never a layout reset. All transient content and provider
     /// demand end synchronously; unlock/wake never opens the panel again.
     func hide() {
         actionGeneration &+= 1
+        quickLaunchPresented = false
         picker?.cancel(nil); picker = nil
         isVisible = false; panel?.orderOut(nil); panel?.contentView = nil
         icons.removeAll(); configureProviders()

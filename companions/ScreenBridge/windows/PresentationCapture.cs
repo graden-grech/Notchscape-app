@@ -311,7 +311,7 @@ sealed class PresentationCaptureSession : IDisposable {
     static bool IsSafeInteractiveTarget(IntPtr hwnd) {
         if(hwnd==IntPtr.Zero)return false;
         GetWindowThreadProcessId(hwnd,out uint processId);
-        if(processId==0)return false;
+        if(processId==0 || processId==(uint)Environment.ProcessId)return false;
         try {
             using var process=System.Diagnostics.Process.GetProcessById((int)processId);
             if(process.ProcessName is "winlogon" or "LogonUI" or "LockApp" or "consent" or "CredentialUIBroker" or "ScreenBridge")return false;

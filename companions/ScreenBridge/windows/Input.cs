@@ -6,9 +6,35 @@ namespace ScreenBridge;
 
 public enum Side { right, left, above, below }
 
+internal enum LocalMouseMove { Suppress, PassThrough, TrackCrossing }
+
 internal static class PointerReclaimPolicy {
-    internal static bool IsPhysicalMotion(IntPtr device, ushort flags, int dx, int dy) =>
-        device != IntPtr.Zero && (flags & 1) == 0 && (dx != 0 || dy != 0);
+    internal const uint InjectedMarker = 0x53425247;
+    internal static bool IsPhysicalMotion(IntPtr device, ushort flags, int dx, int dy, uint extra = 0) =>
+        device != IntPtr.Zero && extra != InjectedMarker && (flags & 1) == 0 && (dx != 0 || dy != 0);
+
+    internal static LocalMouseMove RouteLocalMove(bool forwarding, bool receiving, bool keyboardRemote, bool? localPointerOwner) {
+        if (forwarding) return LocalMouseMove.Suppress;
+        return receiving || keyboardRemote || localPointerOwner == false
+            ? LocalMouseMove.PassThrough : LocalMouseMove.TrackCrossing;
+    }
+}
+
+internal sealed class PointerOwnershipEpochs {
+    long next,latestPeer;
+    bool peerUsesEpochs;
+    internal long Next()=>next=next==long.MaxValue?1:next+1;
+    internal void ResetPeer(){latestPeer=0;peerUsesEpochs=false;}
+    internal bool Accept(JsonElement message) {
+        if(!message.TryGetProperty("ownerEpoch",out var value)||!value.TryGetInt64(out var epoch))return !peerUsesEpochs;
+        if(epoch<=latestPeer)return false;
+        latestPeer=epoch;peerUsesEpochs=true;return true;
+    }
+    internal bool MatchesSession(JsonElement message,long? expected) {
+        if(expected is not long session)return true;
+        if(!message.TryGetProperty("sessionEpoch",out var value)||!value.TryGetInt64(out var actual))return !peerUsesEpochs;
+        return actual==session;
+    }
 }
 
 internal static class DisplayPortal {
@@ -97,7 +123,7 @@ sealed class KeyboardFocusRouter {
     }
 }
 public sealed class InputBridge : IDisposable {
-    const ulong Marker = 0x53425247;
+    const ulong Marker = PointerReclaimPolicy.InjectedMarker;
     const int RawInputMessage = 0x00FF;
     const int CommandMessage = 0x8001;
     const int MessageOnlyWindow = -3;
@@ -149,10 +175,18 @@ public sealed class InputBridge : IDisposable {
         keyboardRemote=false;SetKeyboardTarget(false);
         Send?.Invoke(new {type="keyboard-focus",mac=false});
     }
+    void SendOwnership(Dictionary<string,object> message,long? session=null) {
+        message["ownerEpoch"]=outgoingEpochs.Next();
+        if(session is long epoch)message["sessionEpoch"]=epoch;
+        Send?.Invoke(message);
+    }
     (double Start,double End) portalSpan=(0,1);
     bool dualPortal;
     Side? activeExit;
     bool? localPointerOwner;
+    readonly PointerOwnershipEpochs outgoingEpochs=new();
+    readonly PointerOwnershipEpochs incomingEpochs=new();
+    long? outgoingPointerSession,incomingPointerSession;
     CursorConcealer? cursorConcealer;
     DateTime entered = DateTime.MinValue;
     Side side = Side.right;
@@ -259,7 +293,7 @@ public sealed class InputBridge : IDisposable {
 
     public void SetConnected(bool value) => Observe(Post(() => {
         connected = value;
-        if (!value) ReturnLocalCore(false);
+        if (!value) { ReturnLocalCore(false);incomingEpochs.ResetPeer(); }
     }), "set-connected");
 
     public Task ReceiveAsync(JsonElement message) => Post(() => { if (connected) ReceiveCore(message); });
@@ -357,10 +391,11 @@ public sealed class InputBridge : IDisposable {
         if(localPointerOwner==true)return;
         localPointerOwner=true;
         RestoreCursor();
-        Send?.Invoke(new {type="cursor-owner",owner="windows"});
+        SendOwnership(new Dictionary<string,object>{{"type","cursor-owner"},{"owner","windows"}});
     }
 
     void ReturnLocalCore(bool notify, double? position = null, Side? edge = null) {
+        var releaseSession=remote?outgoingPointerSession:receiving?incomingPointerSession:null;
         if (remote) {
             remote = false;
             RestoreCursor();
@@ -373,7 +408,8 @@ public sealed class InputBridge : IDisposable {
         outgoingButtons.Clear();
         ReleaseInjected();
         entered = DateTime.UtcNow;
-        if (notify && connected) Send?.Invoke(new { type = "release" });
+        if (notify && connected) SendOwnership(new Dictionary<string,object>{{"type","release"}},releaseSession);
+        outgoingPointerSession=null;incomingPointerSession=null;
         Status?.Invoke(connected ? "Connected · controlling this Windows PC" : "Not connected");
     }
 
@@ -389,7 +425,7 @@ public sealed class InputBridge : IDisposable {
                 var rawHeader = Marshal.PtrToStructure<RAWINPUTHEADER>(buffer);
                 if (rawHeader.Type != 0) return;
                 var mouse = Marshal.PtrToStructure<RAWMOUSE>(buffer + (int)header);
-                if (!connected || !PointerReclaimPolicy.IsPhysicalMotion(rawHeader.Device, mouse.Flags, mouse.LastX, mouse.LastY)) return;
+                if (!connected || !PointerReclaimPolicy.IsPhysicalMotion(rawHeader.Device, mouse.Flags, mouse.LastX, mouse.LastY, mouse.Extra)) return;
                 if(receiving && injectedButtons.Count==0) {
                     ReturnLocalCore(true);
                     ClaimLocalPointer();
@@ -397,7 +433,7 @@ public sealed class InputBridge : IDisposable {
                 }
                 if(!remote && !receiving) { ClaimLocalPointer(); ReclaimLocalKeyboard(); }
                 if (remote) {
-                    Send?.Invoke(new { type = "move", dx = mouse.LastX, dy = mouse.LastY });
+                    Send?.Invoke(new Dictionary<string,object>{{"type","move"},{"dx",mouse.LastX},{"dy",mouse.LastY},{"sessionEpoch",outgoingPointerSession ?? 0}});
                 } else if (!receiving && (outgoingButtons.Count == 0 || CanCrossFileDrag) && (DateTime.UtcNow - entered).TotalMilliseconds > DisplayPortal.CrossingCooldownMs) {
                     ReclaimLocalKeyboard();
                     GetCursorPos(out var cursor);
@@ -425,7 +461,8 @@ public sealed class InputBridge : IDisposable {
         remote = true;
         localPointerOwner=false;
         entered = DateTime.UtcNow;
-        Send?.Invoke(new { type = "enter", position = fraction, edge=OppositeEdge(edge).ToString(),carry });
+        outgoingPointerSession=outgoingEpochs.Next();incomingPointerSession=null;
+        SendOwnership(new Dictionary<string,object>{{"type","enter"},{"position",fraction},{"edge",OppositeEdge(edge).ToString()},{"carry",carry}},outgoingPointerSession);
         keyboardRemote=false;SetKeyboardTarget(true);
         HideCursor();
         Status?.Invoke("Connected · controlling Mac");
@@ -448,8 +485,11 @@ public sealed class InputBridge : IDisposable {
         // The cursor parking window can make Windows synthesize WM_MOUSEMOVE.
         // Only device-backed Raw Input may reclaim an inactive pointer on motion;
         // buttons and wheel events still reclaim immediately through this hook.
-        if (kind == 0x200 && (receiving || keyboardRemote || localPointerOwner == false))
-            return CallNextHookEx(mouseHook, code, message, info);
+        if (kind == 0x200) {
+            var route = PointerReclaimPolicy.RouteLocalMove(remote, receiving, keyboardRemote, localPointerOwner);
+            if (route == LocalMouseMove.Suppress) return (IntPtr)1;
+            if (route == LocalMouseMove.PassThrough) return CallNextHookEx(mouseHook, code, message, info);
+        }
         if (receiving && injectedButtons.Count==0) {
             ReturnLocalCore(true);
             ClaimLocalPointer();
@@ -457,7 +497,6 @@ public sealed class InputBridge : IDisposable {
         }
         if (!remote && !receiving) { ClaimLocalPointer(); ReclaimLocalKeyboard(); }
         if (kind == 0x200) {
-            if (remote) return (IntPtr)1;
             GetCursorPos(out var cursor);
             var dx = mouse.Point.X - cursor.X;
             var dy = mouse.Point.Y - cursor.Y;
@@ -486,13 +525,13 @@ public sealed class InputBridge : IDisposable {
                 }
             }
             if (remote) {
-                Send?.Invoke(new { type = "button", button, down });
+                Send?.Invoke(new Dictionary<string,object>{{"type","button"},{"button",button},{"down",down},{"sessionEpoch",outgoingPointerSession ?? 0}});
                 return (IntPtr)1;
             }
         }
         if (remote && kind is 0x20A or 0x20E) {
             var delta = unchecked((short)(mouse.MouseData >> 16));
-            Send?.Invoke(new { type = "scroll", dy = kind == 0x20A ? delta : 0, dx = kind == 0x20E ? delta : 0 });
+            Send?.Invoke(new Dictionary<string,object>{{"type","scroll"},{"dy",kind==0x20A?delta:0},{"dx",kind==0x20E?delta:0},{"sessionEpoch",outgoingPointerSession ?? 0}});
             return (IntPtr)1;
         }
         return CallNextHookEx(mouseHook, code, message, info);
@@ -537,6 +576,13 @@ public sealed class InputBridge : IDisposable {
 
     void ReceiveCore(JsonElement message) {
         var type = message.GetProperty("type").GetString();
+        if(type is "cursor-owner" or "enter" or "reject" or "release" or "return") {
+            if(type is "reject" or "release" or "return") {
+                var session=remote?outgoingPointerSession:receiving?incomingPointerSession:null;
+                if(!incomingEpochs.MatchesSession(message,session))return;
+            }
+            if(!incomingEpochs.Accept(message))return;
+        }
         var position = message.TryGetProperty("position",out var positionValue) && positionValue.TryGetDouble(out var n) && double.IsFinite(n) ? Math.Clamp(n,0,1) : 0.5;
         switch (type) {
             case "cursor-owner":
@@ -558,6 +604,8 @@ public sealed class InputBridge : IDisposable {
                 ReleaseInjected();
                 localPointerOwner=true;
                 receiving = true;
+                incomingPointerSession=message.TryGetProperty("sessionEpoch",out var incomingSession) && incomingSession.TryGetInt64(out var incomingEpoch) ? incomingEpoch : null;
+                outgoingPointerSession=null;
                 keyboardFollowsReturn=message.TryGetProperty("keyboardFollows",out var follows) && follows.ValueKind==JsonValueKind.True;
                 entered = DateTime.UtcNow;
                 activeExit=MessageExit(message);
@@ -576,7 +624,7 @@ public sealed class InputBridge : IDisposable {
                 if(cameBack)localPointerOwner=true;
                 break;
             case "move": {
-                if (!receiving) break;
+                if (!receiving || !incomingEpochs.MatchesSession(message,incomingPointerSession)) break;
                 var dx = (int)Math.Clamp(message.GetProperty("dx").GetDouble(), -32768, 32767);
                 var dy = (int)Math.Clamp(message.GetProperty("dy").GetDouble(), -32768, 32767);
                 GetCursorPos(out var cursor);
@@ -585,12 +633,13 @@ public sealed class InputBridge : IDisposable {
                 if (injectedButtons.Count == 0 && bridgeBounds.Contains(current) &&
                     (DateTime.UtcNow - entered).TotalMilliseconds > DisplayPortal.CrossingCooldownMs &&
                     Crossing(target,dx,dy,false) is Side edge) {
-                    var handoff=new { type = "return", position = PortalFraction(target,edge), edge=OppositeEdge(edge).ToString(),carry=DisplayPortal.Carry(target,bridgeBounds,edge) };
+                    var endedSession=incomingPointerSession;
+                    var handoff=new Dictionary<string,object>{{"type","return"},{"position",PortalFraction(target,edge)},{"edge",OppositeEdge(edge).ToString()},{"carry",DisplayPortal.Carry(target,bridgeBounds,edge)}};
                     activeExit=null;
                     receiving = false;keyboardRemote=keyboardFollowsReturn;keyboardFollowsReturn=false;
                     ReleaseInjected();SetKeyboardTarget(keyboardRemote);
                     localPointerOwner=false;HideCursor();
-                    Send?.Invoke(handoff);
+                    SendOwnership(handoff,endedSession);incomingPointerSession=null;
                     Status?.Invoke("Connected · controlling Mac");
                     break;
                 }
@@ -601,13 +650,13 @@ public sealed class InputBridge : IDisposable {
                 if (receiving && message.TryGetProperty("key",out var key) && key.TryGetInt32(out var vk) && vk is >=1 and <=255 && message.TryGetProperty("down",out var kd) && kd.ValueKind is JsonValueKind.True or JsonValueKind.False) Key(vk,kd.GetBoolean());
                 break;
             case "button":
-                if (receiving) {
+                if (receiving && incomingEpochs.MatchesSession(message,incomingPointerSession)) {
                     var down = message.GetProperty("down").GetBoolean();
                     Button(message.GetProperty("button").GetInt32(), down);
                 }
                 break;
             case "scroll":
-                if (!receiving) break;
+                if (!receiving || !incomingEpochs.MatchesSession(message,incomingPointerSession)) break;
                 var vertical = message.GetProperty("dy").GetInt32();
                 var horizontal = message.GetProperty("dx").GetInt32();
                 if (vertical != 0) Wheel(vertical, 0x800);
@@ -691,6 +740,9 @@ public sealed class InputBridge : IDisposable {
             ShowInTaskbar=false;
             TopMost=true;
             BackColor=Color.Black;
+            // Keep the tiny topmost hit target for WM_SETCURSOR, but avoid
+            // painting a visible black speck over the Windows desktop.
+            Opacity=0.01;
             reconcileTimer.Tick += (_,_)=>Reconcile();
         }
         protected override bool ShowWithoutActivation=>true;

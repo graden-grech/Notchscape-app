@@ -2,6 +2,7 @@
 """Check the app a customer actually extracts, not merely the ZIP's filename."""
 
 import argparse
+from verify_public_feature_flags import check_public_features, email_preview_enabled, google_preview_enabled
 import json
 import plistlib
 import re
@@ -50,11 +51,11 @@ def validate_archive(path):
                 raise ValueError("Customer-facing {} must be Notchscape".format(key))
         if APP_NAME + ".app/Contents/MacOS/" + APP_NAME not in paths:
             raise ValueError("Branded executable is missing")
-        if info.get("NotchAccountsEnabled") is not False:
-            raise ValueError("Unfinished account features must remain disabled")
+        check_public_features(info, email_preview=email_preview_enabled(),
+                               google_preview=google_preview_enabled())
         if info.get("NotchFaceUnlockEnabled") is not False:
             raise ValueError("The public download must explicitly disable local-only Face Unlock")
-        if info.get("SUFeedURL") != "https://raw.githubusercontent.com/graden-grech/Notchscape-app/main/appcast.xml":
+        if info.get("NotchAccountsEnabled") is not True and info.get("SUFeedURL") != "https://raw.githubusercontent.com/graden-grech/Notchscape-app/main/appcast.xml":
             raise ValueError("Download does not use the Notchscape update feed")
         minimum = info.get("LSMinimumSystemVersion")
         if not isinstance(minimum, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", minimum):
@@ -70,7 +71,7 @@ def validate_archive(path):
             "version": info.get("CFBundleShortVersionString"),
             "build": info.get("CFBundleVersion"),
             "minimumSystemVersion": minimum,
-            "accountsEnabled": False,
+            "accountsEnabled": info.get("NotchAccountsEnabled"),
             "note": "Branding/archive check only; signing, notarization and live update tests are separate.",
         }
 

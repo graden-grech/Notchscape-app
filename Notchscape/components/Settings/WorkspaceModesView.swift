@@ -65,32 +65,7 @@ struct WorkspaceModesSettings: View {
             }
 
             if choice == .presentation {
-                Section {
-                    if presentationHiddenAppBundleIDs.isEmpty {
-                        Text("No apps selected.").foregroundStyle(.secondary)
-                    } else {
-                        ForEach(presentationHiddenAppBundleIDs.sorted(), id: \.self) { bundleIdentifier in
-                            HStack {
-                                Image(systemName: "app").foregroundStyle(.secondary)
-                                Text(applicationName(for: bundleIdentifier)).lineLimit(1)
-                                Spacer()
-                                Button("Remove", systemImage: "minus.circle") {
-                                    presentationHiddenAppBundleIDs.removeAll { $0 == bundleIdentifier }
-                                }
-                                .labelStyle(.iconOnly)
-                                .help("Remove \(applicationName(for: bundleIdentifier))")
-                            }
-                        }
-                    }
-                    Button("Choose Apps…", systemImage: "plus") { choosePresentationApps() }
-                        .disabled(presentationHiddenAppBundleIDs.count >= PresentationAppHidingPolicy.maximumSelectionCount)
-                    Text("When Presentation starts, these visible apps are hidden. Notchscape restores only the same app processes it successfully hid. Apps already hidden stay hidden. This does not redact screen sharing.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if modes.active == .presentation {
-                        Text("Changes take effect the next time you start Presentation.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                } header: { Text("Apps to Hide") }
+                PresentationAppsSettingsSection()
             }
 
             Section {
@@ -137,6 +112,86 @@ struct WorkspaceModesSettings: View {
         if let encoded = try? JSONEncoder().encode(profiles) {
             profileData = encoded
         }
+    }
+
+
+}
+
+struct PrivacyProtectionSettings: View {
+    @ObservedObject private var modes = WorkspaceModeManager.shared
+    @Default(.privacyProtectionEnabled) private var enabled
+
+    var body: some View {
+        Form {
+            Section {
+                Button("Open File Encryption…", systemImage: "lock.doc") {
+                    WorkspaceToolsWindowController.shared.showFileEncryption()
+                }
+                .disabled(modes.active?.hidesPrivateContent == true)
+            } header: {
+                Text("File Encryption")
+            } footer: {
+                Text("Encrypt or decrypt copies of selected files with a passphrase. Notchscape keeps your originals.")
+            }
+
+            Section {
+                if modes.active == .presentation {
+                    Button("End Presentation", systemImage: "stop.circle") { modes.end() }
+                } else {
+                    Button("Start Presentation", systemImage: "person.crop.rectangle") {
+                        guard WorkspaceAccess.unlocked else { return }
+                        modes.startPresentation()
+                    }
+                }
+            } header: {
+                Text("Presentation Privacy")
+            } footer: {
+                Text("While Presentation is active, Notchscape hides private notch content and the running apps selected below.")
+            }
+
+            PresentationAppsSettingsSection()
+
+            Section {
+                Button("Remove Add-on", role: .destructive) { enabled = false }
+            } footer: {
+                Text("Removing this page keeps your files and Presentation selections. Presentation also remains available in Modes.")
+            }
+        }
+        .navigationTitle("Privacy & Protection")
+    }
+}
+
+private struct PresentationAppsSettingsSection: View {
+    @ObservedObject private var modes = WorkspaceModeManager.shared
+    @Default(.presentationHiddenAppBundleIDs) private var presentationHiddenAppBundleIDs
+
+    var body: some View {
+        Section {
+            if presentationHiddenAppBundleIDs.isEmpty {
+                Text("No apps selected.").foregroundStyle(.secondary)
+            } else {
+                ForEach(presentationHiddenAppBundleIDs.sorted(), id: \.self) { bundleIdentifier in
+                    HStack {
+                        Image(systemName: "app").foregroundStyle(.secondary)
+                        Text(applicationName(for: bundleIdentifier)).lineLimit(1)
+                        Spacer()
+                        Button("Remove", systemImage: "minus.circle") {
+                            presentationHiddenAppBundleIDs.removeAll { $0 == bundleIdentifier }
+                        }
+                        .labelStyle(.iconOnly)
+                        .help("Remove \(applicationName(for: bundleIdentifier))")
+                    }
+                }
+            }
+            Button("Choose Apps…", systemImage: "plus") { choosePresentationApps() }
+                .disabled(presentationHiddenAppBundleIDs.count >= PresentationAppHidingPolicy.maximumSelectionCount)
+            Text("When Presentation starts, these visible apps are hidden. Notchscape restores only the same app processes it successfully hid. Apps already hidden stay hidden. This does not redact screen sharing.")
+                .font(.caption).foregroundStyle(.secondary)
+            if modes.active == .presentation {
+                Text("Changes take effect the next time you start Presentation.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } header: { Text("Apps to Hide") }
     }
 
     private func choosePresentationApps() {

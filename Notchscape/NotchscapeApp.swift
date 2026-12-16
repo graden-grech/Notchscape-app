@@ -28,7 +28,8 @@ struct NotchscapeApp: App {
         NotchHomeAssistant.preserveExistingTab()
 
         updaterController = SPUStandardUpdaterController(
-            startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+            startingUpdater: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil,
+            updaterDelegate: nil, userDriverDelegate: nil)
 
         // Keep the local agent bridge available even before the Live tab is opened.
         _ = AgentStatusManager.shared
@@ -117,6 +118,7 @@ struct NotchscapeApp: App {
             CheckForUpdatesView(updater: updaterController.updater)
             Button("Commands…") { CommandPaletteController.shared.show() }
             Button("Workspace Tools…") { WorkspaceToolsWindowController.shared.show() }
+            Button("AI Usage…") { AgentUsageWindowController.shared.show() }
             Button("Capture Studio…") { CaptureStudioController.shared.show() }
             Button("Windows & Workspaces…") { WindowToolsController.shared.show() }
             RecordingMenuControl()
@@ -157,6 +159,7 @@ struct NotchscapeApp: App {
                 Button("Commands…") { CommandPaletteController.shared.show() }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
                 Button("Workspace Tools…") { WorkspaceToolsWindowController.shared.show() }
+                Button("AI Usage…") { AgentUsageWindowController.shared.show() }
                 Button("Capture Studio…") { CaptureStudioController.shared.show() }
                 Button("Windows & Workspaces…") { WindowToolsController.shared.show() }
                 Button("Add-ons Store…") { SettingsWindowController.shared.showWindow(section: "Store") }
@@ -301,6 +304,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotchWallpaperManager.shared.setLocked(true)
         NotchToolsWindowController.shared.close()
         WorkspaceToolsWindowController.shared.close()
+        ShelfWindowController.shared.close()
+        AgentUsageWindowController.shared.close()
         HomeAssistantWindowController.shared.close()
         CommandPaletteController.shared.close()
         PinnedScratchpadController.shared.close()
@@ -655,6 +660,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         AppPresentationManager.shared.start()
+        ScreenBridgeManager.shared.connectAtLaunchIfEnabled()
         menuBarOverflowRouter.onOverflowChange = { [weak self] _, expanded in
             guard let self else { return }
             for (window, model) in self.notchWindowModels {
@@ -686,6 +692,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             guard Defaults[.textCaptureEnabled] else { return }
             NotchToolsWindowController.shared.show(.capture)
             LocalToolsManager.shared.captureScreenText()
+        }
+        KeyboardShortcuts.onKeyDown(for: .dockWorkspaceQuickLaunch) {
+            DockWorkspaceManager.shared.showQuickLaunch()
         }
         LocalToolsManager.shared.start()
         LocalToolsManager.shared.setLocked(isScreenLocked)
@@ -1062,11 +1071,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func showOnboardingWindow(step: OnboardingStep = .welcome) {
         if onboardingWindowController == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 400, height: 600),
-                styleMask: [.titled, .fullSizeContentView],
+                contentRect: NSRect(x: 0, y: 0, width: 480, height: 700),
+                styleMask: [.titled, .fullSizeContentView, .resizable],
                 backing: .buffered,
                 defer: false
             )
+            window.minSize = NSSize(width: 420, height: 560)
             window.center()
             window.title = "Onboarding"
             window.titlebarAppearsTransparent = true

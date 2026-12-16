@@ -6,6 +6,7 @@ import Defaults
 final class WorkspaceToolsVisibility: ObservableObject {
     static let shared = WorkspaceToolsVisibility()
     @Published var visible = false
+    @Published fileprivate var page: WorkspaceToolPage = .calculator
 }
 
 @MainActor
@@ -22,6 +23,12 @@ final class WorkspaceToolsWindowController: NSWindowController, NSWindowDelegate
     }
     required init?(coder: NSCoder) { fatalError() }
     func show() { guard WorkspaceAccess.privateToolsAllowed else { return }; if window?.isVisible != true { window?.center() }; showWindow(nil); NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil); WorkspaceToolsVisibility.shared.visible = true }
+    func showFileEncryption() {
+        guard WorkspaceAccess.privateToolsAllowed else { return }
+        WorkspaceToolsVisibility.shared.page = .privateFiles
+        show()
+    }
+
     override func close() { WorkspaceToolsVisibility.shared.visible = false; super.close(); Task { await LocalToolsManager.shared.flush() } }
     func windowWillClose(_ notification: Notification) { WorkspaceToolsVisibility.shared.visible = false; Task { await LocalToolsManager.shared.flush() } }
     func windowDidChangeOcclusionState(_ notification: Notification) { WorkspaceToolsVisibility.shared.visible = window?.occlusionState.contains(.visible) == true }
@@ -41,17 +48,17 @@ private enum WorkspaceToolPage: String, CaseIterable, Identifiable {
 struct WorkspaceToolsView: View {
     @ObservedObject private var tools = LocalToolsManager.shared
     @ObservedObject private var modes = WorkspaceModeManager.shared
-    @State private var page: WorkspaceToolPage = .calculator
+    @ObservedObject private var workspace = WorkspaceToolsVisibility.shared
     var body: some View {
         Group {
             if modes.active?.hidesPrivateContent == true { PresentationModePlaceholder() }
             else {
                 VStack(spacing: 0) {
                     HStack {
-                        Picker("Workspace tool", selection: $page) { ForEach(WorkspaceToolPage.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.menu).frame(maxWidth: 240)
+                        Picker("Workspace tool", selection: $workspace.page) { ForEach(WorkspaceToolPage.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.menu).frame(maxWidth: 240)
                         Spacer(); Button { CommandPaletteController.shared.show() } label: { Label("Commands", systemImage: "command") }
                     }.padding()
-                    switch page {
+                    switch workspace.page {
                     case .calculator: CalculatorWorkspaceView()
                     case .snippets: SnippetsWorkspaceView()
                     case .quicklinks: QuicklinksWorkspaceView()

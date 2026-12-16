@@ -26,29 +26,23 @@ struct AccountSettingsView: View {
             }
             if account.user != nil {
                 Section("Sign-in & Recovery") {
-                    if account.hasEmailPasskeyAccount {
-                        Label("Use a passkey instead of your password", systemImage: "key.fill")
-                        Text("Save a passkey in Apple Passwords or your password manager. You can then sign in without a password-reset email.")
+                    switch account.signInProvider {
+                    case .google:
+                        Label("Google", systemImage: "person.crop.circle.badge.checkmark")
+                        Text("Manage your sign-in and password recovery through your Google Account.")
                             .font(.callout).foregroundStyle(.secondary)
-                        Button("Set Up or Check a Passkey…") { Task { await account.checkPasskeySignIn() } }
-                            .disabled(account.busy)
-                        Text("Your browser will open. Choose Continue with a passkey, or sign in with your password and choose Create a passkey if offered. Keep a backup you can access from another device; losing every sign-in method may lock you out.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        switch account.signInProvider {
-                        case .google:
-                            Label("You sign in with Google", systemImage: "person.crop.circle.badge.checkmark")
-                            Text("Keep using Continue with Google. There is no separate Notchscape password to remember. Your Google account’s security settings have not been changed.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        case .apple:
-                            Label("You sign in with Apple", systemImage: "apple.logo")
-                            Text("Keep using Continue with Apple. There is no separate Notchscape password to remember. Your Apple Account’s security settings have not been changed.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        case .email, .other:
-                            Label("Your existing sign-in is unchanged", systemImage: "person.crop.circle.badge.checkmark")
-                            Text("Keep using the same sign-in service. It handles your password and recovery; Notchscape does not change its security settings.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
+                    case .email:
+                        Label("Email and Password", systemImage: "envelope")
+                        Text("Use Forgot Password on the browser sign-in page if you need to reset your password.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    case .microsoftWork:
+                        Label("Microsoft Work Account", systemImage: "building.2")
+                        Text("Your organization manages sign-in and account recovery.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    case .apple, .other:
+                        Label("Existing account", systemImage: "person.crop.circle.badge.checkmark")
+                        Text("This Mac is still signed in to an existing account.")
+                            .font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 Section {
@@ -106,7 +100,7 @@ private struct AccountPreviewNotice: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Account Preview", systemImage: "flask")
                 .font(.headline)
-            Text("Sign-in and settings sync are still being tested. Passkey setup and recovery are not fully verified. You can keep using the app without an account.")
+            Text("Sign-in and settings sync are still being tested. You can keep using the app without an account.")
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -116,25 +110,23 @@ private struct AccountPreviewNotice: View {
 
 struct AccountSignInControls: View {
     @ObservedObject private var account = AccountManager.shared
-    private var appleEnabled: Bool { Bundle.main.object(forInfoDictionaryKey: "NotchAppleSignInEnabled") as? Bool == true }
 
     var body: some View {
         if account.user == nil {
             VStack(alignment: .leading, spacing: 12) {
-                if appleEnabled {
-                    Button { Task { await account.signIn(apple: true) } } label: {
-                        Label("Continue with Apple", systemImage: "apple.logo")
-                    }
+                if account.googleSignInAvailable {
+                    Button("Continue with Google") { Task { await account.signIn(with: .google) } }
+                        .buttonStyle(.borderedProminent)
                 }
-                Button { Task { await account.signIn(preferPasskey: true) } } label: {
-                    Label("Sign In with a Passkey", systemImage: "key.fill")
+                if account.microsoftWorkSignInAvailable {
+                    Button("Continue with Microsoft for Work") { Task { await account.signIn(with: .microsoftWork) } }
+                        .buttonStyle(.bordered)
                 }
-                    .buttonStyle(.borderedProminent)
-                Button("Sign In Another Way") { Task { await account.signIn() } }
+                Button("Sign In with Email") { Task { await account.signIn(with: .email) } }
                     .buttonStyle(.bordered)
-                Button("Create an Account") { Task { await account.signIn(createAccount: true) } }
+                Button("Create an Account") { Task { await account.signIn(with: .signUp) } }
                     .buttonStyle(.bordered)
-                Text("Already saved a passkey? Choose Continue with a passkey in your browser. For Google or a password, choose Sign In Another Way. New here? Create an Account, or continue without one.")
+                Text("Sign-in opens in your browser. New email accounts use a password.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .disabled(account.busy || !account.signInAvailable)

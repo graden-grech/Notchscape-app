@@ -158,7 +158,6 @@ struct HomeAssistantDashboardView: View {
 
 private struct HomeAssistantDeviceCard: View {
     let model: NotchHomeAssistant
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let entity: HAEntity
     let room: String?
@@ -219,8 +218,10 @@ private struct HomeAssistantDeviceCard: View {
         .frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
         .background {
             let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-            let cardFill = Color(white: colorScheme == .dark ? 0.13 : 0.97)
-            shape.fill(cardFill.opacity(reduceTransparency ? 1 : 0.9))
+            let cardFill: AnyShapeStyle = reduceTransparency
+                ? AnyShapeStyle(Color(nsColor: .controlBackgroundColor))
+                : AnyShapeStyle(Material.regular)
+            shape.fill(cardFill)
                 .overlay { shape.strokeBorder(.primary.opacity(0.08)) }
         }
         .opacity(isAvailable ? 1 : 0.72)
@@ -251,20 +252,21 @@ private struct HomeAssistantDeviceCard: View {
                 Label(isOn ? "Turn Off" : "Turn On", systemImage: isOn ? "power.circle.fill" : "power")
                     .frame(maxWidth: .infinity)
             }
-            .notchGlassButton(brighter: isOn)
+            .buttonStyle(.bordered)
             .disabled(busy)
             .accessibilityHint("Changes the state of \(entity.title)")
         } else if entity.domain == "scene" {
             Button { Task { await model.activate(entity) } } label: {
                 Label("Activate Scene", systemImage: "sparkles").frame(maxWidth: .infinity)
             }
-            .notchGlassButton().disabled(busy)
+            .buttonStyle(.bordered).disabled(busy)
         } else if entity.domain == "climate", let temperature = entity.attributes.temperature {
             HStack(spacing: 8) {
                 Button { Task { await model.changeTemperature(entity, increment: false) } } label: {
                     Image(systemName: "minus").frame(width: 28, height: 28)
                 }
-                .notchGlassButton(circular: true, diameter: 30)
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Decrease target temperature")
                 .disabled(busy)
                 Text(temperature, format: .number.precision(.fractionLength(0...1)))
                     .font(.system(.callout, design: .rounded).weight(.semibold)).monospacedDigit()
@@ -272,7 +274,8 @@ private struct HomeAssistantDeviceCard: View {
                 Button { Task { await model.changeTemperature(entity, increment: true) } } label: {
                     Image(systemName: "plus").frame(width: 28, height: 28)
                 }
-                .notchGlassButton(circular: true, diameter: 30)
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Increase target temperature")
                 .disabled(busy)
             }
         } else if entity.domain == "lock" {
@@ -280,24 +283,24 @@ private struct HomeAssistantDeviceCard: View {
                 Button { confirmUnlock = true } label: {
                     Label("Unlock", systemImage: "lock.open").frame(maxWidth: .infinity)
                 }
-                .notchGlassButton().disabled(busy)
+                .buttonStyle(.bordered).disabled(busy)
             } else {
                 Button { Task { await model.setLock(entity, locked: true) } } label: {
                     Label("Lock", systemImage: "lock.fill").frame(maxWidth: .infinity)
                 }
-                .notchGlassButton().disabled(busy)
+                .buttonStyle(.bordered).disabled(busy)
             }
         } else if entity.domain == "cover" {
             if ["open", "opening"].contains(entity.state.lowercased()) {
                 Button { Task { await model.setCover(entity, open: false) } } label: {
                     Label("Close", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity)
                 }
-                .notchGlassButton().disabled(busy)
+                .buttonStyle(.bordered).disabled(busy)
             } else {
                 Button { confirmOpenCover = true } label: {
                     Label("Open", systemImage: "arrow.up.to.line").frame(maxWidth: .infinity)
                 }
-                .notchGlassButton().disabled(busy)
+                .buttonStyle(.bordered).disabled(busy)
             }
         } else if entity.domain == "media_player" {
             let playing = entity.state.lowercased() == "playing"
@@ -305,7 +308,7 @@ private struct HomeAssistantDeviceCard: View {
                 Label(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill")
                     .frame(maxWidth: .infinity)
             }
-            .notchGlassButton().disabled(busy)
+            .buttonStyle(.bordered).disabled(busy)
         } else {
             Label("Status only", systemImage: "info.circle")
                 .font(.caption).foregroundStyle(.tertiary).frame(maxWidth: .infinity, alignment: .leading)

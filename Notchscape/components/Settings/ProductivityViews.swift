@@ -537,53 +537,34 @@ struct AgentInsightsView: View {
     @ObservedObject private var insights = AgentInsightsManager.shared
     @Default(.agentUsageEnabled) private var usageEnabled
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 8) {
-                if usageEnabled {
-                    ForEach(insights.readings) { reading in
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(reading.provider).font(.caption.weight(.semibold))
-                                Spacer()
-                                Text(reading.date, style: .relative).font(.caption2).foregroundStyle(.secondary)
-                            }
-                            if let remaining = reading.remainingPercent {
-                                ProgressView(value: remaining, total: 100)
-                                Text("Last reported: \(remaining, specifier: "%.0f")% remaining\(reading.resetsAt.map { " · Resets " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "")")
-                                    .font(.caption2).foregroundStyle(.secondary)
-                            }
-                            if let tokens = reading.tokens { Text("\(tokens.formatted()) recorded tokens").font(.caption2).foregroundStyle(.secondary) }
-                        }
-                    }
-                    if insights.readings.isEmpty { Text("No usage reading yet. Available local Codex events or hook-provided usage will appear here; missing numbers are not estimated.").font(.caption2).foregroundStyle(.secondary) }
-                }
-                ForEach(agents.activities) { activity in
-                    HStack(spacing: 8) {
-                        AgentProviderMark(provider: activity.provider, state: activity.state, size: 24)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(activity.title).font(.callout.weight(.medium)).lineLimit(1)
-                            Text("\(activity.provider) · \(AgentActivityTextPresentation.summary(state: activity.state, detail: activity.detail))")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                .help(activity.detail)
-                            TimelineView(.periodic(from: .now, by: 30)) { context in
-                                Text("Active for \(max(0, Int(context.date.timeIntervalSince(activity.startedAt) / 60))) min")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        Button(activity.provider.localizedCaseInsensitiveContains("claude") ? "Open Terminal" : "Open Codex") { insights.openAgent(activity.provider) }
-                            .controlSize(.mini)
-                    }
-                }
-                if agents.activities.isEmpty { Label("Ready for agent activity", systemImage: "sparkles").font(.caption).foregroundStyle(.secondary) }
+        VStack(alignment: .leading, spacing: 6) {
+            if usageEnabled {
+                AgentUsageWheelsView(compact: true)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-        }
-        .task(id: usageEnabled) {
-            guard usageEnabled else { return }
-            await insights.refreshLocalUsage()
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                await insights.refreshLocalUsage()
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(agents.activities) { activity in
+                        HStack(spacing: 8) {
+                            AgentProviderMark(provider: activity.provider, state: activity.state, size: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(activity.title).font(.callout.weight(.medium)).lineLimit(1)
+                                Text("\(activity.provider) · \(AgentActivityTextPresentation.summary(state: activity.state, detail: activity.detail))")
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .help(activity.detail)
+                                TimelineView(.periodic(from: .now, by: 30)) { context in
+                                    Text("Active for \(max(0, Int(context.date.timeIntervalSince(activity.startedAt) / 60))) min")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            Button(activity.provider.localizedCaseInsensitiveContains("claude") ? "Open Terminal" : "Open Codex") { insights.openAgent(activity.provider) }
+                                .controlSize(.mini)
+                        }
+                    }
+                    if agents.activities.isEmpty { Label("Ready for agent activity", systemImage: "sparkles").font(.caption).foregroundStyle(.secondary) }
+                }
             }
         }
     }

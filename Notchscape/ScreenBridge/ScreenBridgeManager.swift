@@ -60,6 +60,7 @@ final class ScreenBridgeManager: ObservableObject {
         [kSecClass as String:kSecClassGenericPassword, kSecAttrService as String:"Notchscape.ScreenBridge.Trust", kSecAttrAccount as String:host]
     }
     private func savedKey(_ host: String) -> String? {
+        if let trustedCredentialLookup { return trustedCredentialLookup(host) }
         var query = trustQuery(host)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -216,6 +217,8 @@ final class ScreenBridgeManager: ObservableObject {
     @Published private(set) var shareMacBattery = false
     private var statsTick = 0
     @Published private(set) var automaticReconnect = false
+    @Published private(set) var connectOnLaunch = false
+    private var didAttemptLaunchConnection = false
     @Published private(set) var peerClipboard = false
     @Published private(set) var peerStats = false
     @Published private(set) var windowsMetrics: String = ""
@@ -317,6 +320,7 @@ final class ScreenBridgeManager: ObservableObject {
     private let isLocked: () -> Bool
     private let canCapture: () -> Bool
     private let otherClientRunning: () -> Bool
+    private let trustedCredentialLookup: ((String) -> String?)?
     private var screenObserver: NSObjectProtocol?
     private var sleepObservers: [NSObjectProtocol] = []
 
@@ -327,7 +331,7 @@ final class ScreenBridgeManager: ObservableObject {
          canCapture: @escaping () -> Bool = { AXIsProcessTrusted() && CGPreflightListenEventAccess() },
          otherClientRunning: @escaping () -> Bool = {
             NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.graden.screenbridge" || $0.bundleURL?.lastPathComponent == "ScreenBridge.app" }
-         }) {
+         }, trustedCredentialLookup: ((String) -> String?)? = nil) {
         self.link = link ?? SBLink()
         self.input = input ?? SBInputBridge(associateCursor: { CGAssociateMouseAndMouseCursorPosition(boolean_t($0 ? 1 : 0)) == .success },
                                            edgeDefaults: defaults, parkingFallback: { point in
@@ -338,6 +342,7 @@ final class ScreenBridgeManager: ObservableObject {
         }, backgroundCursorControl: SBBackgroundCursorControl())
         self.defaults = defaults; self.isLocked = isLocked; self.canCapture = canCapture;self.makeStandbyTransport=makeStandbyTransport
         self.otherClientRunning = otherClientRunning
+        self.trustedCredentialLookup = trustedCredentialLookup
         host = defaults.string(forKey: "screenBridgeHost") ?? ""
         side = SBSide(rawValue: defaults.string(forKey: "screenBridgeSide") ?? "") ?? .right
         direction = ScreenBridgeControlDirection(rawValue: defaults.string(forKey: "screenBridgeDirection") ?? "") ?? .both
@@ -355,6 +360,7 @@ final class ScreenBridgeManager: ObservableObject {
         shareMacBattery=defaults.bool(forKey:"screenBridgeShareBattery")
         (self.input as? SBInputBridge)?.translateControl=translateControl
         automaticReconnect=defaults.bool(forKey:"screenBridgeAutomaticReconnect")
+        connectOnLaunch = defaults.bool(forKey: "screenBridgeConnectOnLaunch")
         self.input.direction = direction
         self.input.side = side
         macDisplay = defaults.string(forKey: "screenBridgeMacDisplay") ?? ""
@@ -628,6 +634,20 @@ final class ScreenBridgeManager: ObservableObject {
         automaticReconnect=enabled; defaults.set(enabled,forKey:"screenBridgeAutomaticReconnect")
         reconnectAllowed=enabled && (connected || connecting)
     }
+
+    func setConnectOnLaunch(_ enabled: Bool) {
+        connectOnLaunch = enabled
+        defaults.set(enabled, forKey: "screenBridgeConnectOnLaunch")
+    }
+
+    func connectAtLaunchIfEnabled() {
+        guard !didAttemptLaunchConnection else { return }
+        didAttemptLaunchConnection = true
+        guard connectOnLaunch, code.isEmpty, !host.isEmpty, host == trustHost,
+              savedKey(host) != nil, !isLocked(), permissionsReady, !otherClientRunning() else { return }
+        reconnectAllowed = automaticReconnect
+        connect()
+    }
     private func sendFeatures() {
         guard connected else { return }
         link.send(["type":"features","clipboard":clipboardSharing,"battery":shareMacBattery,"images":clipboardSharing,"files":fileSharing,"nowPlaying":shareNowPlaying,"audio":receiveWindowsAudio,"notifications":notificationsEnabled,"presentation":true,"presentationDesktop":true])
@@ -635,7 +655,7 @@ final class ScreenBridgeManager: ObservableObject {
     private func featureTick() {
         presentation.validateSources()
         if !connected {
-            guard reconnectAllowed, automaticReconnect, !connecting, !isLocked(), Date()>=retryAfter,
+            guard reconnectAllowed, automaticReconnect, !connecting, code.isEmpty, !isLocked(), Date()>=retryAfter,
                   host==trustHost, savedKey(host) != nil, permissionsReady, !otherClientRunning() else { return }
             retryAfter=Date().addingTimeInterval(retryDelay)
             connect()

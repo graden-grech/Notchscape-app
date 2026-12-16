@@ -16,15 +16,17 @@ final class FaceUnlockWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         let panel = NSWindow(contentRect: .init(x: 0, y: 0, width: 640, height: 700),
-                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         panel.title = "Notchscape Face Unlock"
         panel.identifier = NSUserInterfaceItemIdentifier("NotchscapeFaceUnlockWindow")
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
         panel.delegate = self
-        let host = NSHostingView(rootView: FaceUnlockSettingsView().frame(width: 640, height: 700))
+        let host = NSHostingView(rootView: FaceUnlockSettingsView())
         host.sizingOptions = []
+        host.autoresizingMask = [.width, .height]
         panel.contentView = host
+        panel.minSize = .init(width: 460, height: 500)
         panel.setContentSize(.init(width: 640, height: 700))
         window = panel
         panel.center()
@@ -54,12 +56,15 @@ struct FaceUnlockSettingsView: View {
     }
 
     var body: some View {
-        if FaceUnlockManager.featureEnabled {
-            availableContent
-        } else {
-            ContentUnavailableView("Face Unlock is unavailable", systemImage: "lock.shield",
-                description: Text("This release does not include the protected Face Unlock companion. Your saved local settings are preserved."))
+        Group {
+            if FaceUnlockManager.featureEnabled {
+                availableContent
+            } else {
+                ContentUnavailableView("Face Unlock is unavailable", systemImage: "lock.shield",
+                    description: Text("This release does not include the protected Face Unlock companion. Your saved local settings are preserved."))
+            }
         }
+        .frame(minWidth: embedded ? 0 : 460, minHeight: embedded ? 0 : 500)
     }
 
     private var availableContent: some View {
@@ -273,6 +278,7 @@ struct FaceUnlockSettingsView: View {
             }
             .formStyle(.grouped)
             .disabled(manager.isBusy)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             Divider()
             HStack {

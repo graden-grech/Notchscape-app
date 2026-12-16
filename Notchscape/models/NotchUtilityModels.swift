@@ -98,6 +98,7 @@ struct NotchSettingsDestination: Identifiable {
     static let all: [Self] = [
         .init(id: "General", title: "General", symbol: "gearshape.fill", color: "gray", keywords: "display sizing external monitor notch island startup dock gestures performance"),
         .init(id: "Modes", title: "Modes", symbol: "square.stack.3d.up.fill", color: "indigo", keywords: "work study presentation gaming travel creative developer minimal presets overrides restore focus"),
+        .init(id: "PrivacyProtection", title: "Privacy & Protection", symbol: "lock.shield.fill", color: "indigo", keywords: "cloak lock shield encrypt decrypt file passphrase presentation hide apps"),
         .init(id: "Account", title: "Account", symbol: "person.crop.circle.fill", color: "blue", keywords: "login sync password passkey"),
         .init(id: "Appearance", title: "Appearance", symbol: "paintpalette.fill", color: "indigo", keywords: "theme seasonal accent color icon home tiles layout glass white house republican democrat neutral oval office east room blue room snow snowfall winter desktop effects"),
         .init(id: "Themes", title: "Themes & Colors", symbol: "paintpalette.fill", color: "indigo", keywords: "theme seasonal accent color palette white house christmas halloween cities star wars recipes automatic sidebar"),

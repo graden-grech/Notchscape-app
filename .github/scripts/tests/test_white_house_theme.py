@@ -130,7 +130,7 @@ class WhiteHouseThemeTests(unittest.TestCase):
         card = source.split("private struct ThemePreviewCard:", 1)[1].split("private struct SeasonalIconPicker:", 1)[0]
         card_frame = ".frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)"
         self.assertIn(card_frame, card)
-        self.assertLess(card.index(card_frame), card.index(".background(.white.opacity(selected"),
+        self.assertLess(card.index(card_frame), card.index(".background(.primary.opacity(selected"),
                         "The complete outer background, not the photo, must fill the row height")
         self.assertIn("LazyVGrid(columns: [GridItem(.flexible(), alignment: .top), GridItem(.flexible(), alignment: .top)], spacing: 14)", source)
         picker = source.split("ForEach(AppTheme.pickerThemes)", 1)[1].split('Text("Menu theme")', 1)[0]

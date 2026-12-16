@@ -10,9 +10,13 @@ final class AgentInsightsManager: ObservableObject {
     private init() {}
 
     func ingest(_ object: [String: Any], provider: String) {
+        let canonicalProvider: String
+        if provider.localizedCaseInsensitiveContains("claude") { canonicalProvider = "Claude Code" }
+        else if provider.localizedCaseInsensitiveContains("codex") { canonicalProvider = "Codex" }
+        else { canonicalProvider = provider }
         guard Defaults[.agentUsageEnabled],
-              let reading = AgentUsageReading.decode(object, provider: provider, now: Date(), source: "Agent hook") else { return }
-        readings.removeAll { $0.provider == provider }; readings.append(reading)
+              let reading = AgentUsageReading.decode(object, provider: canonicalProvider, now: Date(), source: "Agent hook") else { return }
+        store(reading)
     }
     func refreshLocalUsage() async {
         guard Defaults[.agentUsageEnabled], !refreshing, Date().timeIntervalSince(lastRefresh) >= 30 else { return }
@@ -20,9 +24,22 @@ final class AgentInsightsManager: ObservableObject {
         let result = await Task.detached(priority: .utility) { Self.readCodexUsage() }.value
         refreshing = false
         guard Defaults[.agentUsageEnabled], let result else { return }
-        readings.removeAll { $0.provider == result.provider }; readings.append(result)
+        store(result)
     }
-    func clear() { readings = [] }
+
+    private func store(_ reading: AgentUsageReading) {
+        if let index = readings.firstIndex(where: { $0.provider == reading.provider }) {
+            guard readings[index].date <= reading.date else { return }
+            readings[index] = reading
+        } else {
+            readings.append(reading)
+        }
+    }
+
+    func clear() {
+        readings = []
+        lastRefresh = .distantPast
+    }
     func openAgent(_ provider: String) {
         let id = provider.localizedCaseInsensitiveContains("claude") ? "com.apple.Terminal" : "com.openai.codex"
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
@@ -56,7 +73,13 @@ final class AgentInsightsManager: ObservableObject {
                       let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
                       let payload = object["payload"] as? [String: Any], payload["type"] as? String == "token_count",
                       var reading = AgentUsageReading.decode(payload, provider: "Codex", now: Date(), source: "Local Codex usage event") else { continue }
-                reading.date = modified
+                if let timestamp = object["timestamp"] as? String {
+                    let formatter = ISO8601DateFormatter()
+                    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                    reading.date = formatter.date(from: timestamp) ?? ISO8601DateFormatter().date(from: timestamp) ?? modified
+                } else {
+                    reading.date = modified
+                }
                 return reading
             }
         }

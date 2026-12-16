@@ -22,6 +22,31 @@ class PublicFeatureFlagTests(unittest.TestCase):
         for path in [".github/workflows/cicd.yml", ".github/scripts/build_custom_signed_app.sh"]:
             self.assertIn("verify_public_feature_flags.py", (ROOT / path).read_text())
 
+    def test_email_preview_is_explicit_and_cannot_enable_other_providers_or_updates(self):
+        info = dict(NotchAccountsEnabled=True, NotchGoogleSignInEnabled=False,
+                    NotchMicrosoftWorkSignInEnabled=False, SUEnableAutomaticChecks=False)
+        PUBLIC_FLAGS.check_public_features(info, email_preview=True)
+        with self.assertRaises(ValueError):
+            PUBLIC_FLAGS.check_public_features(info)
+        for key, value in [("NotchGoogleSignInEnabled", True),
+                           ("NotchMicrosoftWorkSignInEnabled", True),
+                           ("SUEnableAutomaticChecks", True),
+                           ("SUFeedURL", "https://example.com/feed")]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                PUBLIC_FLAGS.check_public_features(dict(info, **{key: value}), email_preview=True)
+
+    def test_google_preview_requires_google_and_rejects_microsoft_or_stable_feed(self):
+        info = dict(NotchAccountsEnabled=True, NotchGoogleSignInEnabled=True,
+                    NotchMicrosoftWorkSignInEnabled=False, SUEnableAutomaticChecks=False)
+        PUBLIC_FLAGS.check_public_features(info, google_preview=True)
+        for changes in ({"NotchGoogleSignInEnabled": False},
+                        {"NotchMicrosoftWorkSignInEnabled": True},
+                        {"SUFeedURL": "https://example.com/feed"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                PUBLIC_FLAGS.check_public_features(dict(info, **changes), google_preview=True)
+        with self.assertRaises(ValueError):
+            PUBLIC_FLAGS.check_public_features(info)
+
 
 if __name__ == "__main__":
     unittest.main()

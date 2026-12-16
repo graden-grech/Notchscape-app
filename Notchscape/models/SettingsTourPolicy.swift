@@ -82,6 +82,7 @@ enum SettingsTourChapter: String, CaseIterable, Identifiable {
             .init(sectionID: "Battery", summary: "Choose the original or enhanced battery display, percentage and optional alerts.", suggestion: "The original display remains available if you prefer the simpler look.")
         ]
         case .privacyAndHelp: [
+            .init(sectionID: "PrivacyProtection", summary: "Encrypt file copies and choose which apps to hide during presentations.", suggestion: "Add Privacy & Protection from Add-ons to use these tools."),
             .init(sectionID: "FaceUnlock", summary: "Optional webcam recognition with an encrypted local vault and an automatic on/off control.", suggestion: "Leave it off unless you want it. A regular webcam does not provide Touch ID security; setup and system authentication are separate choices."),
             .init(sectionID: "Advanced", summary: "Find optional experimental controls and troubleshooting settings.", suggestion: "You can leave these unchanged to get started."),
             .init(sectionID: "About", summary: "Check your version and updates, or find help, source and legal information.", suggestion: "Replay this tour from General settings or the Help menu whenever you like."),

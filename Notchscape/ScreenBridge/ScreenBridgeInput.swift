@@ -297,6 +297,40 @@ final class SBInputBridge {
     private var hiddenCursor=false
     private var pointerDetached=false
     private var localPointerOwner: Bool?
+    // Ownership epochs reject delayed handoff messages, while the session epoch
+    // binds pointer traffic to the specific crossing that created it.
+    private var ownershipEpoch:Int64=0
+    private var peerOwnershipEpoch:Int64=0
+    private var peerUsesOwnershipEpoch=false
+    private var outboundPointerSession:Int64?
+    private var inboundPointerSession:Int64?
+    private func nextOwnershipEpoch()->Int64 {
+        ownershipEpoch = ownershipEpoch == Int64.max ? 1 : ownershipEpoch + 1
+        return ownershipEpoch
+    }
+    @discardableResult private func sendOwnership(_ message:[String:Any], session:Int64?=nil)->Int64 {
+        let epoch=nextOwnershipEpoch();var payload=message;payload["ownerEpoch"]=epoch
+        let type=message["type"] as? String
+        if type == "enter" { payload["sessionEpoch"]=session ?? epoch }
+        else if let session { payload["sessionEpoch"]=session }
+        send?(payload);return epoch
+    }
+    private func acceptOwnership(_ message:[String:Any])->Bool {
+        guard let number=message["ownerEpoch"] as? NSNumber else { return !peerUsesOwnershipEpoch }
+        let epoch=number.int64Value
+        guard number.doubleValue == Double(epoch), epoch > peerOwnershipEpoch else { return false }
+        peerOwnershipEpoch=epoch;peerUsesOwnershipEpoch=true;return true
+    }
+    private func matchesPeerSession(_ message:[String:Any], expected:Int64?)->Bool {
+        guard let expected else { return true }
+        guard let number=message["sessionEpoch"] as? NSNumber else { return !peerUsesOwnershipEpoch }
+        return number.int64Value == expected && number.doubleValue == Double(expected)
+    }
+    private func matchesCurrentSession(_ message:[String:Any])->Bool {
+        if remote { return matchesPeerSession(message,expected:outboundPointerSession) }
+        if receiving { return matchesPeerSession(message,expected:inboundPointerSession) }
+        return true
+    }
     private func showLocalPointer() {
         parkingFallback?(nil)
         if pointerDetached { _ = associateCursor?(true); pointerDetached=false }
@@ -314,7 +348,7 @@ final class SBInputBridge {
         guard localPointerOwner != true else { return }
         localPointerOwner=true
         showLocalPointer()
-        send?(["type":"cursor-owner","owner":"mac"])
+        sendOwnership(["type":"cursor-owner","owner":"mac"])
     }
     private var parkedAt=CGPoint.zero
     private var selectedBounds:CGRect { displays.first(where:{$0.id==displayID})?.bounds ?? CGDisplayBounds(CGMainDisplayID()) }
@@ -346,6 +380,8 @@ final class SBInputBridge {
     }
     func start() -> Bool {
         if tap != nil { connected = true; return true }
+        ownershipEpoch=0;peerOwnershipEpoch=0;peerUsesOwnershipEpoch=false
+        outboundPointerSession=nil;inboundPointerSession=nil
         let types:[CGEventType] = [.mouseMoved,.leftMouseDragged,.rightMouseDragged,.otherMouseDragged,.leftMouseDown,.leftMouseUp,.rightMouseDown,.rightMouseUp,.otherMouseDown,.otherMouseUp,.keyDown,.keyUp,.flagsChanged,.scrollWheel]
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1)<<$1.rawValue) }
         let callback:CGEventTapCallBack = { _,type,event,info in
@@ -377,6 +413,7 @@ final class SBInputBridge {
         returnLocal(notify:notify,position:position,carry:0)
     }
     private func returnLocal(notify:Bool,position:Double?,carry:Double) {
+        let releaseSession=remote ? outboundPointerSession : (receiving ? inboundPointerSession : nil)
         if remote {
             remote=false
             let n=position ?? 0.5,edge=activeEdge ?? side,bounds=selectedBounds
@@ -387,7 +424,8 @@ final class SBInputBridge {
         measuredCrossing=nil
         cancelFileDrag();scrollAccumulator.reset();edgeIntent.reset();activeEdge=nil; receivedPosition=nil; receiving=false; keyboardReceiving=false; remoteModifiers.removeAll(); outgoingButtons.removeAll()
         releaseInjected()
-        if notify && connected { send?(["type":"release"]) }
+        if notify && connected { sendOwnership(["type":"release"],session:releaseSession) }
+        outboundPointerSession=nil;inboundPointerSession=nil
         status?(connected ? "Connected · controlling this Mac" : "Disconnected")
     }
     func handle(_ type:CGEventType,_ event:CGEvent) -> Bool {
@@ -413,7 +451,9 @@ final class SBInputBridge {
                     warpCursor(parkedAt)
                     parkingFallback?(parkedAt)
                 }
-                send?(["type":"move","dx":dx,"dy":dy]);return true
+                var message:[String:Any] = ["type":"move","dx":dx,"dy":dy]
+                if let outboundPointerSession { message["sessionEpoch"]=outboundPointerSession }
+                send?(message);return true
             }
             let r=selectedBounds
             let explicitFileDrag = type == .leftMouseDragged && canCrossFileDrag
@@ -449,7 +489,8 @@ final class SBInputBridge {
                 localPointerOwner=false
                 hideLocalPointer()
                 pointerDetached=associateCursor?(false) == true
-                send?(["type":"enter","position":portalFraction(event.location,r,edge),"edge":edge.rawValue,"keyboardFollows":direction.allowsWindowsToMac])
+                outboundPointerSession=nextOwnershipEpoch();inboundPointerSession=nil
+                sendOwnership(["type":"enter","position":portalFraction(event.location,r,edge),"edge":edge.rawValue,"keyboardFollows":direction.allowsWindowsToMac],session:outboundPointerSession)
                 syncModifiers(localFlags)
                 status?("Connected · controlling Windows"); return true
             }
@@ -473,7 +514,11 @@ final class SBInputBridge {
                     if remote {fileDropped?(token);return true}
                 }
             }
-            if remote { send?(["type":"button","button":button,"down":down]); return true }
+            if remote {
+                var message:[String:Any] = ["type":"button","button":button,"down":down]
+                if let outboundPointerSession { message["sessionEpoch"]=outboundPointerSession }
+                send?(message);return true
+            }
             if down {
                 claimLocalPointer()
                 claimWindowsKeyboard()
@@ -491,7 +536,11 @@ final class SBInputBridge {
             let x=continuous ? event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2) : event.getDoubleValueField(.scrollWheelEventDeltaAxis2)
             let y=continuous ? event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1) : event.getDoubleValueField(.scrollWheelEventDeltaAxis1)
             let wheel=scrollAccumulator.convert(x:x,y:y,continuous:continuous)
-            if wheel.dx != 0 || wheel.dy != 0 {send?(["type":"scroll","dy":wheel.dy,"dx":wheel.dx])}
+            if wheel.dx != 0 || wheel.dy != 0 {
+                var message:[String:Any] = ["type":"scroll","dy":wheel.dy,"dx":wheel.dx]
+                if let outboundPointerSession { message["sessionEpoch"]=outboundPointerSession }
+                send?(message)
+            }
             return true
         }
         return true
@@ -504,8 +553,10 @@ final class SBInputBridge {
     }
     func receive(_ msg:[String:Any]) {
         guard connected, let type=msg["type"] as? String else { return }
+        if ["reject","release","return"].contains(type), !matchesCurrentSession(msg) { return }
+        if ["cursor-owner","enter","reject","release","return"].contains(type), !acceptOwnership(msg) { return }
         if desktopViewerHasFocus?() == true {
-            if type == "enter" { send?(["type":"reject"]); return }
+            if type == "enter" { sendOwnership(["type":"reject"],session:(msg["sessionEpoch"] as? NSNumber)?.int64Value); return }
             if type == "cursor-owner" { return }
         }
         let r=selectedBounds
@@ -518,12 +569,13 @@ final class SBInputBridge {
             // A physical Windows pointer movement reclaimed its own keyboard.
             if msg["mac"] as? Bool == false && !remote && !receiving {clearWindowsKeyboard()}
         case "enter":
-            guard direction.allowsWindowsToMac else { send?(["type":"reject"]); return }
+            guard direction.allowsWindowsToMac else { sendOwnership(["type":"reject"],session:(msg["sessionEpoch"] as? NSNumber)?.int64Value); return }
             // Mac wins a simultaneous crossing; the loser resumes local control.
-            if remote { send?(["type":"reject"]); return }
+            if remote { sendOwnership(["type":"reject"],session:(msg["sessionEpoch"] as? NSNumber)?.int64Value); return }
             localPointerOwner=true
             showLocalPointer()
-            receiving=true; keyboardReceiving=false; enteredAt=Date(); releaseInjected()
+            receiving=true; inboundPointerSession=(msg["sessionEpoch"] as? NSNumber)?.int64Value
+            keyboardReceiving=false; enteredAt=Date(); releaseInjected()
             let edge=messageEdge(msg); activeEdge=edge
             let point=SBarrivalPoint(portalPoint(msg["position"] as? Double ?? 0.5,r,edge),r,edge,msg["carry"] as? Double ?? 0)
             receivedPosition=point;warpCursor(point)
@@ -546,12 +598,13 @@ final class SBInputBridge {
                 if !keyboardReceiving {send?(["type":"keyboard-focus","mac":false])}
             }
         case "move":
-            guard receiving else { return }
+            guard receiving, matchesPeerSession(msg,expected:inboundPointerSession) else { return }
             let dx=msg["dx"] as? Double ?? 0, dy=msg["dy"] as? Double ?? 0
             let current=receivedPosition ?? CGEvent(source:nil)?.location ?? .zero
             var p=CGPoint(x:current.x+dx,y:current.y+dy)
             if injectedButtons.isEmpty && Date().timeIntervalSince(enteredAt)>SBcrossingCooldown && r.contains(current)  , let edge=crossing(p,r,dx,dy), permitsCrossing(p,r,edge,dx,dy) {
-                send?(["type":"return","position":portalFraction(p,r,edge),"edge":edge.rawValue]); activeEdge=nil; receivedPosition=nil; receiving=false; keyboardReceiving=false; localPointerOwner=false; hideLocalPointer(); releaseInjected(); status?("Connected · controlling Windows"); return
+                sendOwnership(["type":"return","position":portalFraction(p,r,edge),"edge":edge.rawValue],session:inboundPointerSession)
+                inboundPointerSession=nil;activeEdge=nil;receivedPosition=nil;receiving=false;keyboardReceiving=false;localPointerOwner=false;hideLocalPointer();releaseInjected();status?("Connected · controlling Windows");return
             }
             if !displays.contains(where:{$0.bounds.contains(p)}),let nearest=displays.min(by:{SBdistanceToRect(p,$0.bounds)<SBdistanceToRect(p,$1.bounds)}) {
                 p.x=max(nearest.bounds.minX,min(nearest.bounds.maxX-1,p.x));p.y=max(nearest.bounds.minY,min(nearest.bounds.maxY-1,p.y))
@@ -564,10 +617,10 @@ final class SBInputBridge {
             guard !remote,direction.allowsWindowsToMac,(receiving || keyboardReceiving), let key=msg["key"] as? Int, let down=msg["down"] as? Bool else { return }
             injectKey(key,down)
         case "button":
-            guard receiving, let button=msg["button"] as? Int, (0...4).contains(button), let down=msg["down"] as? Bool else { return }
+            guard receiving, matchesPeerSession(msg,expected:inboundPointerSession), let button=msg["button"] as? Int, (0...4).contains(button), let down=msg["down"] as? Bool else { return }
             injectButton(button,down)
         case "scroll":
-            guard receiving else { return }
+            guard receiving, matchesPeerSession(msg,expected:inboundPointerSession) else { return }
             let dy=(msg["dy"] as? Int ?? 0)/120, dx=(msg["dx"] as? Int ?? 0)/120
             post(CGEvent(scrollWheelEvent2Source:injectionSource,units:.line,wheelCount:2,wheel1:Int32(clamping:dy),wheel2:Int32(clamping:dx),wheel3:0))
         default:break

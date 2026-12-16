@@ -33,7 +33,7 @@ struct FeatureCatalogueView: View {
                 Toggle("Download watching", isOn: $downloads)
                 Text("Filesystem events while idle, bounded two-second progress checks while a download is active. Off/lock/Presentation releases folder observers and scoped access.").font(.caption).foregroundStyle(.secondary)
                 Toggle("System tab", isOn: $system)
-                Text("CPU/memory/network/disk sampling runs only while the System view is visible. Hiding a tab does not claim to unload every shared service in the app.").font(.caption).foregroundStyle(.secondary)
+                Text("CPU, memory, network, and disk sampling runs only while the System view is visible.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Privacy & Lifecycle") {
                 LabeledContent("Current Mode", value: modes.active?.title ?? "None")

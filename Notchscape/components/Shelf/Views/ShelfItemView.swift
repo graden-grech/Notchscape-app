@@ -13,10 +13,10 @@ import QuickLook
 
 struct ShelfItemView: View {
     let item: ShelfItem
-    @EnvironmentObject var vm: NotchscapeViewModel
     @ObservedObject var selection = ShelfSelectionModel.shared
     @StateObject private var viewModel: ShelfItemViewModel
     @EnvironmentObject private var quickLookService: QuickLookService
+    private let onDropTargetChanged: (Bool) -> Void
     @State private var showStack = false
     @State private var cachedPreviewImage: NSImage?
     @State private var debouncedDropTarget = false
@@ -24,8 +24,9 @@ struct ShelfItemView: View {
     private var isSelected: Bool { viewModel.isSelected }
     private var shouldHideDuringDrag: Bool { selection.isDragging && selection.isSelected(item.id) && false }
     
-    init(item: ShelfItem) {
+    init(item: ShelfItem, onDropTargetChanged: @escaping (Bool) -> Void = { _ in }) {
         self.item = item
+        self.onDropTargetChanged = onDropTargetChanged
         _viewModel = StateObject(wrappedValue: ShelfItemViewModel(item: item))
     }
 
@@ -40,6 +41,7 @@ struct ShelfItemView: View {
                 .padding(.vertical, 10)
                 .padding(.horizontal, 5)
                 .background(backgroundView)
+                .accessibilityHidden(true)
                 .contentShape(Rectangle())
                 .animation(.easeInOut(duration: 0.1), value: debouncedDropTarget)
                 .animation(.easeInOut(duration: 0.1), value: isSelected)
@@ -47,6 +49,7 @@ struct ShelfItemView: View {
                 DraggableClickHandler(
                     item: item,
                     viewModel: viewModel,
+                    isSelected: isSelected,
                     cachedPreviewImage: $cachedPreviewImage,
                     dragPreviewContent: {
                         DragPreviewView(thumbnail: viewModel.thumbnail ?? item.icon, displayName: item.displayName)
@@ -64,7 +67,7 @@ struct ShelfItemView: View {
             }
         }
         .onChange(of: viewModel.isDropTargeted) { _, targeted in
-            vm.dragDetectorTargeting = targeted
+            onDropTargetChanged(targeted)
             // Debounce drop target state changes
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(50))
@@ -172,6 +175,7 @@ struct ShelfItemView: View {
 private struct DraggableClickHandler<Content: View>: NSViewRepresentable {
     let item: ShelfItem
     let viewModel: ShelfItemViewModel
+    let isSelected: Bool
     @Binding var cachedPreviewImage: NSImage?
     @ViewBuilder let dragPreviewContent: () -> Content
     let onRightClick: (NSEvent, NSView) -> Void
@@ -179,25 +183,31 @@ private struct DraggableClickHandler<Content: View>: NSViewRepresentable {
     
     func makeNSView(context: Context) -> DraggableClickView {
         let view = DraggableClickView()
-        view.item = item
-        view.viewModel = viewModel
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.button)
+        view.setAccessibilityHelp("Press Return to open or copy. Press Space to show item actions.")
+        view.focusRingType = .exterior
         view.dragPreviewImage = cachedPreviewImage ?? renderDragPreview()
-        view.onRightClick = onRightClick
-        view.onClick = onClick
+        configure(view)
         return view
     }
     
     func updateNSView(_ nsView: DraggableClickView, context: Context) {
-        nsView.item = item
-        nsView.viewModel = viewModel
-        // Only update preview if cached version is available
-        if let cached = cachedPreviewImage {
-            nsView.dragPreviewImage = cached
+        if let cachedPreviewImage {
+            nsView.dragPreviewImage = cachedPreviewImage
         }
-        nsView.onRightClick = onRightClick
-        nsView.onClick = onClick
+        configure(nsView)
     }
-    
+
+    private func configure(_ view: DraggableClickView) {
+        view.item = item
+        view.viewModel = viewModel
+        view.onRightClick = onRightClick
+        view.onClick = onClick
+        view.setAccessibilityLabel(item.displayName)
+        view.setAccessibilityValue(isSelected ? "Selected" : nil)
+    }
+
     private func renderDragPreview() -> NSImage {
         let content = dragPreviewContent()
         let renderer = ImageRenderer(content: content)
@@ -223,6 +233,42 @@ private struct DraggableClickHandler<Content: View>: NSViewRepresentable {
         private var draggedURLs: [URL] = []
         private var draggedItems: [ShelfItem] = []
         
+        override var acceptsFirstResponder: Bool { true }
+
+        override var focusRingMaskBounds: NSRect { bounds }
+
+        override func drawFocusRingMask() {
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 12, yRadius: 12).fill()
+        }
+
+        override func accessibilityPerformPress() -> Bool {
+            guard WorkspaceAccess.privateToolsAllowed, let item else { return false }
+            ShelfSelectionModel.shared.selectSingle(item)
+            ShelfActionService.open(item)
+            return true
+        }
+
+        override func accessibilityPerformShowMenu() -> Bool {
+            guard WorkspaceAccess.privateToolsAllowed, viewModel != nil else { return false }
+            Task { @MainActor [weak self] in
+                guard WorkspaceAccess.privateToolsAllowed, let self, window != nil else { return }
+                viewModel?.presentContextMenu(in: self)
+            }
+            return true
+        }
+
+        override func keyDown(with event: NSEvent) {
+            switch event.charactersIgnoringModifiers {
+            case "\r", "\u{3}":
+                if accessibilityPerformPress() { return }
+            case " ":
+                if accessibilityPerformShowMenu() { return }
+            default:
+                break
+            }
+            super.keyDown(with: event)
+        }
+
         override func rightMouseDown(with event: NSEvent) {
             onRightClick?(event, self)
         }

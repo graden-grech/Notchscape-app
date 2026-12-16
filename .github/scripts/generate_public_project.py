@@ -2,6 +2,7 @@
 """Create an isolated Xcode project copy without the local-only Face Vault service."""
 
 import argparse
+from verify_public_feature_flags import check_public_features, email_preview_enabled, google_preview_enabled
 import json
 import pathlib
 import plistlib
@@ -139,6 +140,12 @@ def write_public_project(source_project, source_info, output_dir):
     require(FACE_FLAG in info, "source Info.plist is missing the Face Unlock runtime gate")
     require(info.get("NotchAccountsEnabled") is False, "public build must keep accounts disabled")
     info[FACE_FLAG] = False
+    google_preview = google_preview_enabled()
+    if email_preview_enabled() or google_preview:
+        info.update(NotchAccountsEnabled=True, NotchGoogleSignInEnabled=google_preview,
+                    NotchMicrosoftWorkSignInEnabled=False, SUEnableAutomaticChecks=False)
+        info.pop("SUFeedURL", None)
+        check_public_features(info, email_preview=email_preview_enabled(), google_preview=google_preview)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     output_dir = output_dir.resolve()

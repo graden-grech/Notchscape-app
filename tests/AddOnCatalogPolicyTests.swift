@@ -24,6 +24,13 @@ struct AddOnCatalogPolicyTests {
         check(dock.availability == .includedPreview && dock.settingsID == "Dock", "Dock workspace preview routes to real settings, not a download")
         check(dock.status == "Included Dock preview", "Dock status names its actual preview boundary")
         check(dock.plan.contains("not included"), "A Dock workspace does not claim replacement-Dock parity")
+        let privacy = AddOnCatalog.items(in: .features, matching: "Cloak").first
+        check(privacy?.settingsID == "PrivacyProtection" && privacy?.availability == .includedOptional,
+              "Privacy add-on is discoverable and routes to its own settings")
+        check(AddOnCatalog.items(in: .installed, matching: "Privacy & Protection").isEmpty,
+              "Privacy add-on starts outside Installed")
+        check(AddOnCatalog.items(in: .installed, matching: "Privacy & Protection", privacyProtectionEnabled: true).map(\.id) == ["privacy-protection"],
+              "Adding Privacy & Protection puts it in Installed")
         let snow = AddOnCatalog.items.first { $0.id == "desktop-snow" }!
         check(snow.availability == .includedPreview && snow.settingsID == "Appearance", "Desktop Snow is bundled and routes to real Appearance settings")
         check(!snow.isTheme && snow.status == "Included · Free", "Snow is an optional free feature rather than a theme or pretend download")

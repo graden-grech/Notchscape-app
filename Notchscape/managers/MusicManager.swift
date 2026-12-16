@@ -210,10 +210,10 @@ class MusicManager: ObservableObject {
             if artworkChanged, let artwork = state.artwork {
                 self.updateArtwork(artwork)
             } else if state.artwork == nil {
-                // Try to use app icon if no artwork but track changed
+                let generation = UUID()
+                artworkGeneration = generation
                 if let appIconImage = AppIconAsNSImage(for: state.bundleIdentifier) {
-                    self.usingAppIconForArtwork = true
-                    self.updateAlbumArt(newAlbumArt: appIconImage)
+                    applyArtwork(appIconImage, usingAppIcon: true, generation: generation)
                 }
             }
             self.artworkData = state.artwork
@@ -520,15 +520,28 @@ class MusicManager: ObservableObject {
         DispatchQueue.main.async(execute: workItem)
     }
 
-    private func updateArtwork(_ artworkData: Data) {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self = self else { return }
+    private var artworkGeneration = UUID()
 
-            if let artworkImage = NSImage(data: artworkData) {
-                DispatchQueue.main.async { [weak self] in
-                    self?.usingAppIconForArtwork = false
-                    self?.updateAlbumArt(newAlbumArt: artworkImage)
-                }
+    private func updateArtwork(_ artworkData: Data) {
+        let generation = UUID()
+        artworkGeneration = generation
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let image = NSImage(data: artworkData) else { return }
+            DispatchQueue.main.async {
+                self?.applyArtwork(image, usingAppIcon: false, generation: generation)
+            }
+        }
+    }
+
+    private func applyArtwork(_ image: NSImage, usingAppIcon: Bool, generation: UUID) {
+        guard generation == artworkGeneration else { return }
+        image.averageColor { [weak self] color in
+            guard let self, generation == self.artworkGeneration else { return }
+            // Publish the artwork and its own color in the same SwiftUI update.
+            withAnimation(.smooth) {
+                self.usingAppIconForArtwork = usingAppIcon
+                self.albumArt = image
+                self.avgColor = color ?? .white
             }
         }
     }
@@ -549,18 +562,6 @@ class MusicManager: ObservableObject {
         }
     }
 
-    private var workItem: DispatchWorkItem?
-
-    func updateAlbumArt(newAlbumArt: NSImage) {
-        workItem?.cancel()
-        withAnimation(.smooth) {
-            self.albumArt = newAlbumArt
-            if Defaults[.coloredSpectrogram] {
-                self.calculateAverageColor()
-            }
-        }
-    }
-
     // MARK: - Playback Position Estimation
     public func estimatedPlaybackPosition(at date: Date = Date()) -> TimeInterval {
         guard isPlaying else { return min(elapsedTime, songDuration) }
@@ -568,16 +569,6 @@ class MusicManager: ObservableObject {
         let timeDifference = date.timeIntervalSince(timestampDate)
         let estimated = elapsedTime + (timeDifference * playbackRate)
         return min(max(0, estimated), songDuration)
-    }
-
-    func calculateAverageColor() {
-        albumArt.averageColor { [weak self] color in
-            DispatchQueue.main.async {
-                withAnimation(.smooth) {
-                    self?.avgColor = color ?? .white
-                }
-            }
-        }
     }
 
     private func updateSneakPeek() {
