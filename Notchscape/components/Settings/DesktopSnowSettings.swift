@@ -16,11 +16,14 @@ struct DesktopSnowSettings: View {
     private var season: DesktopSnowSeason { DesktopSnowSeason(rawValue: seasonID) ?? .winterDawn }
 
     @Default(.desktopSnowEnabled) private var enabled
+    @Default(.desktopWeatherFollowsForecast) private var followsForecast
     @Default(.desktopSnowDesktopSnowman) private var desktopSnowman
     @Default(.desktopSnowIntensity) private var intensity
     @Default(.desktopSnowSpeed) private var speed
     @Default(.desktopSnowWind) private var wind
     @Default(.desktopSnowAccumulation) private var accumulation
+    @Default(.desktopSnowFullBottom) private var fullBottom
+    @Default(.desktopChristmasLights) private var christmasLights
     @Default(.desktopSnowWindowEdges) private var windowEdges
     @Default(.desktopSnowAllDisplays) private var allDisplays
     @Default(.desktopSnowHomeWidgets) private var homeWidgets
@@ -32,13 +35,31 @@ struct DesktopSnowSettings: View {
     var body: some View {
         Section {
             Toggle(isOn: $enabled) {
-                Label(season.isSnow ? "Let it snow" : "Show desktop weather", systemImage: season.isSnow ? "snowflake" : "cloud.sun")
+                Label(followsForecast || !season.isSnow ? "Show desktop weather" : "Let it snow",
+                      systemImage: followsForecast || !season.isSnow ? "cloud.sun" : "snowflake")
             }
-            Picker("Season", selection: Binding(get: { seasonID }, set: selectSeason)) {
-                ForEach(DesktopSnowSeason.allCases) { choice in Text(choice.title).tag(choice.rawValue) }
+            Toggle("Follow local weather", isOn: $followsForecast)
+            if followsForecast {
+                Text("Uses the location in Weather settings. Rain and snow appear when reported, and effects pause in dry weather.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Picker("Season", selection: Binding(get: { seasonID }, set: selectSeason)) {
+                    ForEach(DesktopSnowSeason.allCases) { choice in Text(choice.title).tag(choice.rawValue) }
+                }
             }
             if let description = season.snowDescription {
                 Text(description).font(.caption).foregroundStyle(.secondary)
+            }
+            if season == .holidayNight {
+                Picker("Christmas lights", selection: $christmasLights) {
+                    ForEach(DesktopChristmasLights.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                if christmasLights != .off {
+                    DesktopChristmasLightString(mode: christmasLights)
+                        .frame(height: 22)
+                }
             }
             HStack {
                 Button("Preview…") { showsPreview = true }.notchGlassButton()
@@ -59,7 +80,7 @@ struct DesktopSnowSettings: View {
             if enabled {
                 Text(snow.statusText).font(.caption).foregroundStyle(.secondary)
                 LabeledContent(intensityTitle) {
-                    Slider(value: $intensity, in: 0.15...1)
+                    GlassSettingsSlider(value: $intensity, in: 0.15...1)
                         .frame(width: 170)
                         .accessibilityLabel(intensityTitle)
                         .accessibilityValue("\(Int((intensity * 100).rounded())) percent")
@@ -68,6 +89,10 @@ struct DesktopSnowSettings: View {
                 }
                 if season.canSettle {
                     Toggle(season.isSnow ? "Let snow settle" : "Let piles form", isOn: $accumulation)
+                    if season.isSnow {
+                        Toggle("Cover the full bottom edge", isOn: $fullBottom)
+                            .disabled(!accumulation)
+                    }
                     Toggle("Settle on windows, the Dock and desktop widgets", isOn: $windowEdges)
                         .disabled(!accumulation)
                     Toggle("Sweep piles with the pointer", isOn: $pointerSweep).disabled(!accumulation)
@@ -84,7 +109,7 @@ struct DesktopSnowSettings: View {
                     Text("Set the bottom buildup limit and base depth, or place individual piles.")
                         .font(.caption).foregroundStyle(.secondary)
                     LabeledContent("Automatic pile height") {
-                        Slider(value: $moundHeight, in: 0.4...2)
+                        GlassSettingsSlider(value: $moundHeight, in: 0.4...2)
                             .frame(width: 180)
                             .accessibilityLabel("Automatic pile height")
                             .accessibilityValue("\(moundHeight.formatted(.number.precision(.fractionLength(1)))) times")
@@ -92,7 +117,7 @@ struct DesktopSnowSettings: View {
                             .font(.callout).foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
                     }
                     LabeledContent("Automatic pile width") {
-                        Slider(value: $moundWidth, in: 0.5...2)
+                        GlassSettingsSlider(value: $moundWidth, in: 0.5...2)
                             .frame(width: 180)
                             .accessibilityLabel("Automatic pile width")
                             .accessibilityValue("\(moundWidth.formatted(.number.precision(.fractionLength(1)))) times")
@@ -100,7 +125,7 @@ struct DesktopSnowSettings: View {
                             .font(.callout).foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
                     }
                     LabeledContent("Automatic pile spacing") {
-                        Slider(value: $moundSpacing, in: 0.5...2)
+                        GlassSettingsSlider(value: $moundSpacing, in: 0.5...2)
                             .frame(width: 180)
                             .accessibilityLabel("Automatic pile spacing")
                             .accessibilityValue("\(moundSpacing.formatted(.number.precision(.fractionLength(1)))) times")
@@ -126,7 +151,7 @@ struct DesktopSnowSettings: View {
             if enabled {
                 DisclosureGroup("Weather options") {
                     LabeledContent("Fall speed") {
-                        Slider(value: $speed, in: 0.5...1.8)
+                        GlassSettingsSlider(value: $speed, in: 0.5...1.8)
                             .frame(width: 180)
                             .accessibilityLabel("Particle speed")
                             .accessibilityValue("\(speed.formatted(.number.precision(.fractionLength(1)))) times")
@@ -135,7 +160,7 @@ struct DesktopSnowSettings: View {
                             .frame(width: 54, alignment: .trailing)
                     }
                     LabeledContent("Breeze") {
-                        Slider(value: $wind, in: -1...1)
+                        GlassSettingsSlider(value: $wind, in: -1...1)
                             .frame(width: 180)
                             .accessibilityLabel("Wind")
                             .accessibilityValue(wind.formatted(.number.precision(.fractionLength(1))))
@@ -255,10 +280,7 @@ private struct DesktopSnowPileEditor: View {
             preview.frame(height: 152)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Picker("Placement", selection: $layout.placed) {
-                        Text("Automatic").tag(false)
-                        Text("Place Piles").tag(true)
-                    }.pickerStyle(.segmented)
+                    GlassSegments(title: "Placement", selection: $layout.placed, options: [false, true]) { $0 ? "Place Piles" : "Automatic" }
                     pointSlider("Maximum buildup", value: Binding(get: { layout.limit }, set: {
                         layout.limit = $0
                         layout.baseDepth = min(layout.baseDepth, $0)
@@ -369,7 +391,7 @@ private struct DesktopSnowPileEditor: View {
         let detail = "\(Int(value.wrappedValue.rounded())) pt"
         return HStack {
             sliderTitle(title)
-            Slider(value: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = $0.rounded() }), in: 0...max(1, upperBound))
+            GlassSettingsSlider(value: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = $0.rounded() }), in: 0...max(1, upperBound))
                 .accessibilityLabel(title).accessibilityValue(detail).disabled(upperBound < 1)
             Text(detail)
                 .monospacedDigit().foregroundStyle(.secondary).frame(width: 50, alignment: .trailing)
@@ -381,7 +403,7 @@ private struct DesktopSnowPileEditor: View {
         let detail = value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))
         return HStack {
             sliderTitle(title)
-            Slider(value: value, in: range).accessibilityLabel(title).accessibilityValue(detail)
+            GlassSettingsSlider(value: value, in: range).accessibilityLabel(title).accessibilityValue(detail)
             Text(detail)
                 .monospacedDigit().foregroundStyle(.secondary).frame(width: 50, alignment: .trailing)
                 .accessibilityHidden(true)
@@ -485,18 +507,11 @@ struct DesktopSnowEditorToolbar: View {
                     .keyboardShortcut(.cancelAction)
             }
 
-            Picker("Brush", selection: $snow.editTool) {
-                Text("Build").tag(DesktopSnowBrushTool.build)
-                Text("Carve").tag(DesktopSnowBrushTool.carve)
-                Text("Move").tag(DesktopSnowBrushTool.move)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .accessibilityLabel("Snow brush")
+            GlassSegments(title: "Snow brush", selection: $snow.editTool, options: DesktopSnowBrushTool.allCases) { $0.rawValue.capitalized }
 
             HStack(spacing: 10) {
                 Image(systemName: "circle.dotted").foregroundStyle(.secondary)
-                Slider(value: $snow.editBrushRadius, in: 12...90)
+                GlassSettingsSlider(value: $snow.editBrushRadius, in: 12...90)
                     .accessibilityLabel("Snow brush size")
                 Text("\(Int(snow.editBrushRadius.rounded())) pt")
                     .font(.caption.monospacedDigit())

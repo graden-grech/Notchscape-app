@@ -258,9 +258,11 @@ private struct AppearanceRecipeEditor: View {
                         HStack(spacing: 10) {
                             Label(widget.title, systemImage: widget.symbol)
                             Spacer()
-                            Button { order = HomeLayoutPolicy.moved(widget, by: -1, in: order) } label: { Image(systemName: "chevron.up") }
+                            Button { order = HomeLayoutPolicy.moved(widget, by: -1, in: order) } label: { Image(systemName: "chevron.up").glassArrowTarget() }
+                                .buttonStyle(NotchPressFeedback())
                                 .disabled(index == 0).accessibilityLabel("Move \(widget.title) earlier")
-                            Button { order = HomeLayoutPolicy.moved(widget, by: 1, in: order) } label: { Image(systemName: "chevron.down") }
+                            Button { order = HomeLayoutPolicy.moved(widget, by: 1, in: order) } label: { Image(systemName: "chevron.down").glassArrowTarget() }
+                                .buttonStyle(NotchPressFeedback())
                                 .disabled(index == order.count - 1).accessibilityLabel("Move \(widget.title) later")
                             Toggle("Show \(widget.title)", isOn: Binding(get: { !hidden.contains(widget) }, set: { visible in
                                 if visible { hidden.remove(widget) } else { hidden.insert(widget) }

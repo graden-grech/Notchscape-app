@@ -11,13 +11,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct FileShareView: View {
+    var animateAirDropArrival = false
     @EnvironmentObject private var vm: NotchscapeViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var performance = AppPerformanceManager.shared
     @StateObject private var quickShare = QuickShareService.shared
     @Default(.quickShareProvider) var quickShareProvider: String
 
     @State private var hostView: NSView?
     @State private var interactionNonce: UUID = .init()
     @State private var isProcessing = false
+    @State private var dashPhase: CGFloat = 0
+    @State private var borderHighlight = false
     
     private var selectedProvider: QuickShareProvider {
         quickShare.availableProviders.first(where: { $0.id == quickShareProvider }) ?? QuickShareProvider(id: "System Share Menu", imageData: nil, supportsRawText: true)
@@ -39,6 +44,21 @@ struct FileShareView: View {
                 Task { await handleDrop(providers) }
                 return true
             }
+            .task(id: animateAirDropArrival && selectedProvider.id == "AirDrop" &&
+                  !reduceMotion && !performance.suppressAnimations) {
+                dashPhase = 0
+                borderHighlight = false
+                guard animateAirDropArrival, selectedProvider.id == "AirDrop",
+                      !reduceMotion, !performance.suppressAnimations else { return }
+                borderHighlight = true
+                do { try await Task.sleep(for: .milliseconds(45)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                withAnimation(.smooth(duration: 0.56)) {
+                    dashPhase = -24
+                    borderHighlight = false
+                }
+            }
     }
 
     private var dropArea: some View {
@@ -50,8 +70,8 @@ struct FileShareView: View {
                         .stroke(
                             vm.dropZoneTargeting
                                 ? Color.accentColor.opacity(0.9)
-                                : Color.white.opacity(0.1),
-                            style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [6])
+                                : Color.white.opacity(borderHighlight ? 0.48 : 0.1),
+                            style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [6], dashPhase: dashPhase)
                         )
                 )
 
@@ -79,7 +99,7 @@ struct FileShareView: View {
                         .scaleEffect(
                             vm.dropZoneTargeting ? 1.06 : 1.0
                         )
-                        .animation(.spring(response: 0.36, dampingFraction: 0.7), value: vm.dropZoneTargeting)
+                        .animation(NotchscapeMotion.selection, value: vm.dropZoneTargeting)
                 }
 
                 Text(selectedProvider.id)

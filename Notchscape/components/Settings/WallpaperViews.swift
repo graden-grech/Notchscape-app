@@ -3,27 +3,15 @@ import Defaults
 import SwiftUI
 
 @MainActor
-final class NotchWallpaperWindowController: NSWindowController {
+final class NotchWallpaperWindowController {
     static let shared = NotchWallpaperWindowController()
-    private init() {
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 610),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Wallpapers"; window.isReleasedWhenClosed = false
-        window.tabbingMode = .disallowed
-        window.toolbarStyle = .unified; window.titlebarSeparatorStyle = .none
-        window.toolbar = NSToolbar(identifier: "NotchWallpapersToolbar")
-        window.minSize = .init(width: 600, height: 440)
-        window.contentView = NSHostingView(rootView: WallpaperBrowserView(expanded: true).padding(16)
-            .background(LiquidGlassSettingsBackground()))
-        window.setFrameAutosaveName("NotchWallpapers")
-        super.init(window: window)
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     func show() {
-        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any], session["CGSSessionScreenIsLocked"] as? Bool != true else { return }
-        if window?.isVisible != true { window?.center() }
-        showWindow(nil); NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil)
+        guard WorkspaceAccess.unlocked else { return }
+        SettingsWindowController.shared.showPanel(.wallpapers)
     }
+
+    func close() { SettingsWindowController.shared.dismissPanel(.wallpapers) }
 }
 
 struct WallpaperBrowserView: View {
@@ -150,6 +138,7 @@ struct WallpaperBrowserView: View {
                 .font(.caption.weight(.medium)).foregroundStyle(hasFilters ? accent : .primary)
                 .frame(width: NotchHeaderMetrics.controlHeight, height: NotchHeaderMetrics.controlHeight)
                 .liquidGlassCapsule(tint: hasFilters ? accent : .white)
+                .compactMenuHitTarget()
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help("Filter by app theme or season, sort, or discover a surprise preview. Browsing never changes your wallpaper.")
@@ -269,9 +258,13 @@ struct WallpaperBrowserView: View {
                         .strokeBorder(isSelected ? accent : Color.primary.opacity(0.12), lineWidth: isSelected ? 2 : 0.5))
                     .overlay(alignment: .topTrailing) {
                         if isSelected {
-                            Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, accent).font(.system(size: expanded ? 18 : 14, weight: .semibold))
-                                .padding(expanded ? 8 : 5).accessibilityHidden(true)
+                            Image(systemName: "checkmark")
+                                .font(.system(size: expanded ? 12 : 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: expanded ? 24 : 20, height: expanded ? 24 : 20)
+                                .background(.black.opacity(0.86), in: Circle())
+                                .padding(expanded ? 8 : 5)
+                                .accessibilityHidden(true)
                         }
                     }
             }.buttonStyle(.plain).accessibilityLabel(wallpaper.name)

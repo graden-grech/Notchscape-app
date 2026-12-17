@@ -92,7 +92,9 @@ final class WeatherManager: NSObject, ObservableObject, @preconcurrency CLLocati
     func refresh(force: Bool = false, requestPermission: Bool = false) {
         let location = Defaults[.weatherLocation].trimmingCharacters(in: .whitespacesAndNewlines)
         let useCurrentLocation = Defaults[.weatherUseCurrentLocation]
-        guard Defaults[.weatherEnabled], useCurrentLocation || !location.isEmpty else {
+        let needsWeather = Defaults[.weatherEnabled] ||
+            (Defaults[.desktopSnowEnabled] && Defaults[.desktopWeatherFollowsForecast])
+        guard needsWeather, useCurrentLocation || !location.isEmpty else {
             generation += 1; refreshTask?.cancel(); cancelLocationRequest(); isLoading = false
             weather = nil
             errorMessage = useCurrentLocation ? nil : "Enter a city or postal code"

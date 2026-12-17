@@ -84,7 +84,7 @@ class WhiteHouseThemeTests(unittest.TestCase):
         for key in ("useCustomAccentColor", "customAccentColorData", "homeWidgetOrder", "hiddenHomeWidgets",
                     "hudReplacement", "liveActivitiesEnabled", "showDockIcon", "nonNotchPresentation"):
             self.assertNotIn(f"Defaults[.{key}] =", panel, key)
-        self.assertIn(".pickerStyle(.segmented)", panel)
+        self.assertIn('GlassSegments(title: "Photo & accent style", selection: style', panel)
         self.assertIn("performance.suppressAnimations", panel)
 
     def test_photo_previews_preserve_the_complete_image(self):

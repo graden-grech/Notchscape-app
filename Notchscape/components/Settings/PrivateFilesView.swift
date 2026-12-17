@@ -32,10 +32,9 @@ struct PrivateFilesView: View {
     var body: some View {
         Form {
             Section {
-                Picker("Action", selection: $operation) {
-                    ForEach(Operation.allCases) { Text($0.rawValue).tag($0) }
+                LabeledContent("Action") {
+                    GlassSegments(title: "Action", selection: $operation, options: Operation.allCases) { $0.rawValue }
                 }
-                .pickerStyle(.segmented)
                 LabeledContent("Files") {
                     if let first = sources.first {
                         Text(sources.count == 1 ? first.lastPathComponent : "\(sources.count) files selected")

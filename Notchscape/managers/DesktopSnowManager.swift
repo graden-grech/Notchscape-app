@@ -144,6 +144,9 @@ extension Defaults.Keys {
     static let desktopSnowPointerSweep = Key<Bool>("desktopSnowPointerSweep", default: false)
     static let desktopSnowDesktopSnowman = Key<Bool>("desktopSnowDesktopSnowman", default: false)
     static let desktopSnowEnabled = Key<Bool>("desktopSnowEnabled", default: false)
+    static let desktopSnowFullBottom = Key<Bool>("desktopSnowFullBottom", default: false)
+    static let desktopChristmasLights = Key<DesktopChristmasLights>("desktopChristmasLights", default: .multicolor)
+    static let desktopWeatherFollowsForecast = Key<Bool>("desktopWeatherFollowsForecast", default: false)
     static let desktopSnowIntensity = Key<Double>("desktopSnowIntensity", default: 0.5)
     static let desktopSnowSpeed = Key<Double>("desktopSnowSpeed", default: 1)
     static let desktopSnowWind = Key<Double>("desktopSnowWind", default: 0)
@@ -216,9 +219,9 @@ final class DesktopSnowManager: NSObject, ObservableObject {
     @Published private(set) var windowEdgesAvailable = false
 
     private final class DisplayState {
-        let frame: CGRect
-        let usableFrame: CGRect
-        let topSafeInset: Double
+        var frame: CGRect
+        var usableFrame: CGRect
+        var topSafeInset: Double
         let panel: DesktopSnowPanel
         let view: DesktopSnowView
         var simulation: DesktopSnowSimulation
@@ -231,6 +234,8 @@ final class DesktopSnowManager: NSObject, ObservableObject {
     private var displays: [CGDirectDisplayID: DisplayState] = [:]
     private var observations = Set<AnyCancellable>()
     private var frameTimer: Timer?
+    private var forecastTimer: AnyCancellable?
+    private var forecastObservation: AnyCancellable?
     private var unlockTask: Task<Void, Never>?
     private var frameRate: Int?
     private var lastFrameTime: TimeInterval?
@@ -243,7 +248,7 @@ final class DesktopSnowManager: NSObject, ObservableObject {
     private var activeSession = true
     private var captureSuppressed = false
     private var generation: UInt64 = 0
-    private var displayedSeason: DesktopSnowSeason?
+    @Published private(set) var displayedSeason: DesktopSnowSeason?
     private var pileLayouts: [String: DesktopSnowPileLayout] = [:]
 
     private override init() { super.init() }
@@ -254,6 +259,9 @@ final class DesktopSnowManager: NSObject, ObservableObject {
         locked = !consoleUnlocked
         awake = CGDisplayIsAsleep(CGMainDisplayID()) == 0
         observePreference(.desktopSnowEnabled)
+        observePreference(.desktopSnowFullBottom)
+        observePreference(.desktopChristmasLights)
+        observePreference(.desktopWeatherFollowsForecast)
         observePreference(.desktopSnowSeason)
         observePreference(.desktopSnowDesktopSnowman)
         observePreference(.desktopSnowPointerSweep)
@@ -295,7 +303,9 @@ final class DesktopSnowManager: NSObject, ObservableObject {
         observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification) { $0.activeSession = true; $0.refreshUnlock() }
         observe(NotificationCenter.default, NSApplication.willTerminateNotification) { $0.stop() }
         observe(NotificationCenter.default, NSApplication.didChangeScreenParametersNotification) {
-            $0.suspend(); $0.awake = CGDisplayIsAsleep(CGMainDisplayID()) == 0; $0.reconcile()
+            $0.awake = CGDisplayIsAsleep(CGMainDisplayID()) == 0
+            $0.reconcile()
+            $0.refreshSurfaces()
         }
         observe(NotificationCenter.default, .NSProcessInfoPowerStateDidChange) { $0.reconcile() }
         observe(NotificationCenter.default, ProcessInfo.thermalStateDidChangeNotification) { $0.reconcile() }
@@ -310,6 +320,10 @@ final class DesktopSnowManager: NSObject, ObservableObject {
     /// App shutdown only; the saved opt-in survives normal relaunch.
     func stop() {
         started = false
+        forecastTimer?.cancel()
+        forecastTimer = nil
+        forecastObservation?.cancel()
+        forecastObservation = nil
         suspend()
         observations.removeAll()
         updateStatus("Off")
@@ -469,7 +483,48 @@ final class DesktopSnowManager: NSObject, ObservableObject {
             seriousThermal: thermal == .serious || thermal == .critical, capturing: captureSuppressed)
     }
 
-    private var season: DesktopSnowSeason { DesktopSnowSeason(rawValue: Defaults[.desktopSnowSeason]) ?? .winterDawn }
+    private var manualSeason: DesktopSnowSeason { DesktopSnowSeason(rawValue: Defaults[.desktopSnowSeason]) ?? .winterDawn }
+
+    private var forecastSeason: DesktopSnowSeason? {
+        guard let weather = WeatherManager.shared.weather,
+              (0..<1800).contains(Date().timeIntervalSince(weather.updatedAt)) else { return nil }
+        switch WeatherTilePresentation.sky(for: weather.weatherCode) {
+        case .snow: return manualSeason.isSnow ? manualSeason : .winterDawn
+        case .rain: return (51...57).contains(weather.weatherCode) ? .coastalDrizzle : .rainGarden
+        case .storm: return .rainGarden
+        default: return nil
+        }
+    }
+
+    var season: DesktopSnowSeason {
+        Defaults[.desktopWeatherFollowsForecast] ? forecastSeason ?? manualSeason : manualSeason
+    }
+
+    private func reconcileForecastRefresh() {
+        let shouldRefresh = started && Defaults[.desktopSnowEnabled] &&
+            Defaults[.desktopWeatherFollowsForecast] && awake && activeSession && !locked && consoleUnlocked
+        guard shouldRefresh else {
+            forecastTimer?.cancel()
+            forecastTimer = nil
+            forecastObservation?.cancel()
+            forecastObservation = nil
+            return
+        }
+        guard forecastTimer == nil else { return }
+        forecastObservation = WeatherManager.shared.$weather.dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.reconcile() }
+        WeatherManager.shared.refresh()
+        forecastTimer = Timer.publish(every: 900, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                guard awake, activeSession, !locked, consoleUnlocked else {
+                    reconcileForecastRefresh()
+                    return
+                }
+                WeatherManager.shared.refresh()
+                reconcile()
+            }
+    }
 
     private var options: DesktopSnowOptions {
         var result = DesktopSnowOptions(intensity: Defaults[.desktopSnowIntensity], speed: Defaults[.desktopSnowSpeed] * season.speedMultiplier,
@@ -478,6 +533,9 @@ final class DesktopSnowManager: NSObject, ObservableObject {
               moundSpacing: Defaults[.desktopSnowMoundSpacing],
               pointerSweep: Defaults[.desktopSnowPointerSweep] && !isEditing)
         pileLayouts[season.rawValue]?.apply(to: &result)
+        if season.isSnow, result.accumulation, Defaults[.desktopSnowFullBottom] {
+            result.baseDepth = max(result.baseDepth, min(4, result.bottomLimit))
+        }
         return result.bounded
     }
 
@@ -488,6 +546,7 @@ final class DesktopSnowManager: NSObject, ObservableObject {
         for state in displays.values {
             state.view.setScenery(theme: visible ? season.rawValue : nil, lowImpact: frameRate == 15)
             state.view.setSnowman(season: snowman)
+            state.view.setChristmasLights(season == .holidayNight ? Defaults[.desktopChristmasLights] : .off)
         }
     }
 
@@ -504,6 +563,14 @@ final class DesktopSnowManager: NSObject, ObservableObject {
     }
 
     private func reconcile() {
+        reconcileForecastRefresh()
+        if Defaults[.desktopSnowEnabled], Defaults[.desktopWeatherFollowsForecast], forecastSeason == nil {
+            suspend()
+            updateStatus(WeatherManager.shared.weather == nil
+                ? "Waiting for local weather. Set a location in Weather settings."
+                : "No current rain or snow to show.")
+            return
+        }
         pileLayouts = Defaults[.desktopSnowPileLayouts]
         if displayedSeason != season {
             displayedSeason = season
@@ -534,8 +601,15 @@ final class DesktopSnowManager: NSObject, ObservableObject {
         }
         for screen in selected {
             guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value else { continue }
-            if let existing = displays[id], existing.frame == screen.frame, existing.usableFrame == screen.visibleFrame,
-               existing.topSafeInset == screen.safeAreaInsets.top { continue }
+            if let existing = displays[id], existing.frame.size == screen.frame.size {
+                if existing.frame != screen.frame {
+                    existing.panel.setFrame(screen.frame, display: false)
+                }
+                existing.frame = screen.frame
+                existing.usableFrame = screen.visibleFrame
+                existing.topSafeInset = screen.safeAreaInsets.top
+                continue
+            }
             if let state = displays.removeValue(forKey: id) {
                 state.view.resetRenderer(); state.panel.contentView = nil; state.panel.close()
             }
@@ -566,6 +640,7 @@ final class DesktopSnowManager: NSObject, ObservableObject {
     /// Lock/sleep/Presentation removes the windows, physics, geometry and
     /// timer immediately. Passive system notification subscriptions remain.
     private func suspend() {
+        reconcileForecastRefresh()
         endEditing()
         generation &+= 1
         unlockTask?.cancel(); unlockTask = nil
@@ -730,6 +805,65 @@ private struct DesktopSnowman: View {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+enum DesktopChristmasLights: String, CaseIterable, Defaults.Serializable {
+    case off, multicolor, warmWhite, redAndGreen, blueAndWhite
+
+    var title: String {
+        switch self {
+        case .off: "Off"
+        case .multicolor: "Multicolor"
+        case .warmWhite: "Warm White"
+        case .redAndGreen: "Red & Green"
+        case .blueAndWhite: "Blue & White"
+        }
+    }
+
+    var colors: [Color] {
+        switch self {
+        case .off: []
+        case .multicolor: [.red, .orange, .green, .cyan, .purple]
+        case .warmWhite: [Color(red: 1, green: 0.85, blue: 0.61)]
+        case .redAndGreen: [.red, .green]
+        case .blueAndWhite: [.blue, .white]
+        }
+    }
+}
+
+struct DesktopChristmasLightString: View {
+    let mode: DesktopChristmasLights
+
+    var body: some View {
+        Canvas { context, size in
+            let colors = mode.colors
+            guard !colors.isEmpty, size.width > 0 else { return }
+            let count = max(2, min(160, Int(size.width / 22)))
+            let spacing = size.width / CGFloat(count)
+            let top: CGFloat = 5
+            var wire = Path()
+            wire.move(to: CGPoint(x: 0, y: top))
+            for index in 0..<count {
+                let x = spacing * CGFloat(index)
+                wire.addQuadCurve(to: CGPoint(x: x + spacing, y: top),
+                                  control: CGPoint(x: x + spacing / 2, y: top + 8))
+                let bulb = CGPoint(x: x + spacing / 2, y: top + 8)
+                let color = colors[index % colors.count]
+                let halo = Path(ellipseIn: CGRect(x: bulb.x - 7, y: bulb.y - 7, width: 14, height: 14))
+                context.fill(halo, with: .radialGradient(.init(colors: [color.opacity(0.48), .clear]),
+                                                        center: bulb, startRadius: 0, endRadius: 7))
+                let light = Path(ellipseIn: CGRect(x: bulb.x - 2.1, y: bulb.y - 2.8, width: 4.2, height: 5.6))
+                context.fill(light, with: .color(color))
+            }
+            context.stroke(wire, with: .color(Color(red: 0.19, green: 0.28, blue: 0.23)), lineWidth: 1)
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
+@MainActor private final class DesktopChristmasLightsHost: NSHostingView<DesktopChristmasLightString> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 @MainActor private final class DesktopSnowView: NSView {
     private struct Style: Equatable {
         var opaque: Bool
@@ -770,6 +904,25 @@ private struct DesktopSnowman: View {
     private var sceneryLowImpact = false
     private var snowmanSeason: DesktopSnowSeason?
     private var snowmanHost: DesktopSnowmanHost?
+    private var christmasLightsHost: DesktopChristmasLightsHost?
+    private var christmasLights: DesktopChristmasLights = .off
+
+    func setChristmasLights(_ mode: DesktopChristmasLights) {
+        guard christmasLights != mode else { return }
+        christmasLights = mode
+        guard mode != .off else {
+            christmasLightsHost?.removeFromSuperview()
+            christmasLightsHost = nil
+            return
+        }
+        let string = DesktopChristmasLightString(mode: mode)
+        if let christmasLightsHost { christmasLightsHost.rootView = string; return }
+        let host = DesktopChristmasLightsHost(rootView: string)
+        host.frame = CGRect(x: 0, y: max(0, bounds.height - 58), width: bounds.width, height: 22)
+        host.autoresizingMask = [.width, .minYMargin]
+        addSubview(host)
+        christmasLightsHost = host
+    }
 
     func setSnowman(season: DesktopSnowSeason?) {
         guard snowmanSeason != season else { return }

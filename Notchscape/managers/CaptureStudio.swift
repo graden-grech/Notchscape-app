@@ -134,22 +134,24 @@ final class CaptureStudio: ObservableObject {
 }
 
 @MainActor
-final class CaptureStudioController: NSWindowController, NSWindowDelegate {
+final class CaptureStudioController {
     static let shared = CaptureStudioController()
-    private init() {
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 860, height: 650), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Capture Studio"; window.minSize = .init(width: 660, height: 500); window.isReleasedWhenClosed = false; window.sharingType = .none
-        window.toolbar = NSToolbar(identifier: "CaptureStudio"); window.toolbarStyle = .unified; window.titlebarSeparatorStyle = .none
-        window.contentView = NSHostingView(rootView: CaptureStudioView().background(LiquidGlassSettingsBackground()))
-        super.init(window: window); window.delegate = self
+
+    var isVisible: Bool { SettingsWindowController.shared.isPanelVisible(.capture) }
+
+    func show() {
+        guard WorkspaceAccess.privateToolsAllowed else { return }
+        SettingsWindowController.shared.showPanel(.capture)
     }
-    required init?(coder: NSCoder) { fatalError() }
-    func show() { guard WorkspaceAccess.privateToolsAllowed else { return }; window?.center(); showWindow(nil); NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil); CaptureStudio.shared.reloadLibrary() }
-    override func close() { CaptureStudio.shared.clearPrivate(); MediaToolsManager.shared.privacyStop(); super.close() }
-    func windowWillClose(_ notification: Notification) { CaptureStudio.shared.clearPrivate(); MediaToolsManager.shared.privacyStop() }
+
+    func close() {
+        CaptureStudio.shared.clearPrivate()
+        MediaToolsManager.shared.privacyStop()
+        SettingsWindowController.shared.dismissPanel(.capture)
+    }
 }
 
-private struct CaptureStudioView: View {
+struct CaptureStudioView: View {
     @ObservedObject private var studio = CaptureStudio.shared
     @State private var page = 0
     @State private var query = ""
@@ -162,7 +164,11 @@ private struct CaptureStudioView: View {
     @State private var y2 = 65.0
     var body: some View {
         VStack(spacing: 10) {
-            Picker("Capture tool", selection: $page) { Text("Markup").tag(0); Text("Library").tag(1); Text("Recording & Conversion").tag(2) }.pickerStyle(.segmented).frame(maxWidth: 550).padding(.top, 12)
+            GlassSegments(title: "Capture tool", selection: $page, options: [0, 1, 2]) {
+                ["Markup", "Library", "Recording & Conversion"][$0]
+            }
+            .frame(maxWidth: 550)
+            .padding(.top, 12)
             if page == 0 {
                 HStack {
                     Button("Choose Image…") { studio.chooseImage() }

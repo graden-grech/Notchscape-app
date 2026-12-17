@@ -417,7 +417,7 @@ private struct FaceScanSessionPanel: View {
         .opacity(revealed ? 1 : 0)
         .scaleEffect(revealed ? 1 : 0.88, anchor: .top)
         .onAppear {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)) { revealed = true }
+            withAnimation(reduceMotion ? nil : NotchscapeMotion.surface(open: true)) { revealed = true }
         }
     }
 }
@@ -476,7 +476,7 @@ struct FaceScanCameraCard: View {
                 FaceScanProgressRing(progress: completed)
                     .stroke(Color.effectiveAccent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .frame(width: 216, height: 264)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: completed)
+                    .animation(reduceMotion ? nil : NotchscapeMotion.feedback, value: completed)
             }
             .frame(maxWidth: 416).frame(height: 300)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))

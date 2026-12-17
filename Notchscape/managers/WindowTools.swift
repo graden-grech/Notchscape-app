@@ -348,26 +348,25 @@ final class WindowToolsManager: ObservableObject {
 private extension CGRect { var area: CGFloat { isNull ? 0 : width*height } }
 
 @MainActor
-final class WindowToolsController: NSWindowController, NSWindowDelegate {
+final class WindowToolsController {
     static let shared = WindowToolsController()
-    private init() {
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 780, height: 600), styleMask: [.titled,.closable,.miniaturizable,.resizable], backing: .buffered, defer: false)
-        window.title = "Windows & Workspaces"; window.minSize = .init(width: 650, height: 480); window.sharingType = .none; window.isReleasedWhenClosed = false
-        window.toolbar = NSToolbar(identifier: "WindowTools"); window.toolbarStyle = .unified; window.titlebarSeparatorStyle = .none
-        window.contentView = NSHostingView(rootView: WindowToolsView().background(LiquidGlassSettingsBackground()))
-        super.init(window: window); window.delegate = self
+
+    func show() {
+        guard WorkspaceAccess.privateToolsAllowed else { return }
+        SettingsWindowController.shared.showPanel(.windows)
     }
-    required init?(coder: NSCoder) { fatalError() }
-    func show() { guard WorkspaceAccess.privateToolsAllowed else { return }; window?.center(); showWindow(nil); NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil); WindowToolsManager.shared.interfaceOpened() }
-    override func close() { WindowToolsManager.shared.clearPrivate(); super.close() }
-    func windowWillClose(_ notification: Notification) { WindowToolsManager.shared.clearPrivate() }
+
+    func close() {
+        WindowToolsManager.shared.clearPrivate()
+        SettingsWindowController.shared.dismissPanel(.windows)
+    }
 }
 private struct WindowToolsDisplayOption: Identifiable {
     let id: UInt32
     let index: Int
     let name: String
 }
-private struct WindowToolsView: View {
+struct WindowToolsView: View {
     @ObservedObject private var manager = WindowToolsManager.shared
     @ObservedObject private var tools = LocalToolsManager.shared
     @State private var selected: String?
@@ -422,7 +421,7 @@ private struct WindowToolsView: View {
                             }.disabled(manager.positioning || NSScreen.screens.count < 2)
                             HStack {
                                 Text("Gap")
-                                Slider(value: Binding(get: { manager.gap }, set: { manager.setGap($0) }), in: 0...32, step: 1)
+                                GlassSettingsSlider(value: Binding(get: { manager.gap }, set: { manager.setGap($0) }), in: 0...32, step: 1)
                                     .accessibilityLabel("Space around each placed window")
                                 Text("\(Int(manager.gap)) pt").monospacedDigit().frame(width: 36, alignment: .trailing)
                             }.help("Space around each placed window. Movement and centering keep the current size.")

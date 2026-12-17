@@ -54,6 +54,16 @@ struct NotchAccountConfiguration {
         signInAvailable && (Bundle.main.object(forInfoDictionaryKey: "NotchMicrosoftWorkSignInEnabled") as? Bool == true)
     }
     var syncAvailable: Bool { configuration?.settingsURL != nil }
+    var sidebarDisplayName: String? {
+        guard let user else { return nil }
+        let fullName = [user.givenName, user.familyName].compactMap { $0 }.joined(separator: " ")
+        return [user.name, fullName, user.nickname].compactMap { candidate -> String? in
+            guard let value = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !value.isEmpty, !value.contains("@"),
+                  value.caseInsensitiveCompare(user.email ?? "") != .orderedSame else { return nil }
+            return value
+        }.first
+    }
     // These are presentation hints, not proof of enrollment or authorization.
     var signInProvider: AccountSignInProvider { AccountSignInProvider(subject: user?.sub ?? "") }
 

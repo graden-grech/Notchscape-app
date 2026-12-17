@@ -42,8 +42,8 @@ struct ShelfItemView: View {
                 .background(backgroundView)
                 .accessibilityHidden(true)
                 .contentShape(Rectangle())
-                .animation(.easeInOut(duration: 0.1), value: viewModel.isDropTargeted)
-                .animation(.easeInOut(duration: 0.1), value: isSelected)
+                .animation(NotchscapeMotion.feedback, value: viewModel.isDropTargeted)
+                .animation(NotchscapeMotion.feedback, value: isSelected)
 
                 DraggableClickHandler(
                     item: item,

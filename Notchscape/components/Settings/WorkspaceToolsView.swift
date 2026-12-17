@@ -10,28 +10,21 @@ final class WorkspaceToolsVisibility: ObservableObject {
 }
 
 @MainActor
-final class WorkspaceToolsWindowController: NSWindowController, NSWindowDelegate {
+final class WorkspaceToolsWindowController {
     static let shared = WorkspaceToolsWindowController()
-    private init() {
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 580), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Workspace Tools"; window.minSize = .init(width: 620, height: 440); window.isReleasedWhenClosed = false
-        window.toolbarStyle = .unified; window.titlebarSeparatorStyle = .none; window.toolbar = NSToolbar(identifier: "NotchWorkspaceTools")
-        window.sharingType = .none
-        window.contentView = NSHostingView(rootView: WorkspaceToolsView().background(LiquidGlassSettingsBackground()))
-        super.init(window: window)
-        window.delegate = self
+
+    func show() {
+        guard WorkspaceAccess.privateToolsAllowed else { return }
+        SettingsWindowController.shared.showPanel(.workspace)
     }
-    required init?(coder: NSCoder) { fatalError() }
-    func show() { guard WorkspaceAccess.privateToolsAllowed else { return }; if window?.isVisible != true { window?.center() }; showWindow(nil); NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil); WorkspaceToolsVisibility.shared.visible = true }
+
     func showFileEncryption() {
         guard WorkspaceAccess.privateToolsAllowed else { return }
         WorkspaceToolsVisibility.shared.page = .privateFiles
         show()
     }
 
-    override func close() { WorkspaceToolsVisibility.shared.visible = false; super.close(); Task { await LocalToolsManager.shared.flush() } }
-    func windowWillClose(_ notification: Notification) { WorkspaceToolsVisibility.shared.visible = false; Task { await LocalToolsManager.shared.flush() } }
-    func windowDidChangeOcclusionState(_ notification: Notification) { WorkspaceToolsVisibility.shared.visible = window?.occlusionState.contains(.visible) == true }
+    func close() { SettingsWindowController.shared.dismissPanel(.workspace) }
 }
 
 private enum WorkspaceToolPage: String, CaseIterable, Identifiable {

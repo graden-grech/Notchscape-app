@@ -9,6 +9,7 @@ import SwiftUI
 import AppKit
 
 struct ShelfView: View {
+    var animateAirDropArrival = false
     @EnvironmentObject var vm: NotchscapeViewModel
     @StateObject var tvm = ShelfStateViewModel.shared
     @StateObject var selection = ShelfSelectionModel.shared
@@ -17,7 +18,7 @@ struct ShelfView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            FileShareView()
+            FileShareView(animateAirDropArrival: animateAirDropArrival)
                 .frame(width: 132)
                 .frame(maxHeight: .infinity)
                 .environmentObject(vm)
@@ -83,9 +84,8 @@ struct ShelfView: View {
                     .allowsHitTesting(false)
             }
         }
-        .transaction { transaction in
-            transaction.animation = vm.animation
-        }
+        .animation(NotchscapeMotion.selection, value: vm.dragDetectorTargeting)
+        .respectsNotchscapeMotionPreference()
         .contentShape(Rectangle())
         .onTapGesture { selection.clear() }
     }
@@ -128,44 +128,23 @@ struct ShelfView: View {
 }
 
 @MainActor
-final class ShelfWindowController: NSWindowController, NSWindowDelegate {
-    static let shared = ShelfWindowController(window: nil)
-    private let quickLook = QuickLookService()
+final class ShelfWindowController {
+    static let shared = ShelfWindowController()
+    let quickLook = QuickLookService()
 
     func show() {
         guard WorkspaceAccess.privateToolsAllowed else { return }
-        if window == nil {
-            let shelfWindow = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 560, height: 305),
-                styleMask: [.titled, .closable, .resizable, .miniaturizable],
-                backing: .buffered,
-                defer: false
-            )
-            shelfWindow.title = "Shelf"
-            shelfWindow.minSize = NSSize(width: 360, height: 260)
-            shelfWindow.sharingType = .none
-            shelfWindow.autorecalculatesKeyViewLoop = true
-            shelfWindow.isReleasedWhenClosed = false
-            shelfWindow.delegate = self
-            shelfWindow.contentView = NSHostingView(rootView: ShelfWindowContent(quickLook: quickLook))
-            shelfWindow.center()
-            window = shelfWindow
-        }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        SettingsWindowController.shared.showPanel(.shelf)
     }
 
-    override func close() {
+    func close() {
         ShelfStateViewModel.shared.cancelFilePicker()
-        super.close()
-    }
-
-    func windowWillClose(_ notification: Notification) {
         quickLook.hide()
+        SettingsWindowController.shared.dismissPanel(.shelf)
     }
 }
 
-private struct ShelfWindowContent: View {
+struct ShelfWindowContent: View {
     @ObservedObject private var shelf = ShelfStateViewModel.shared
     @ObservedObject var quickLook: QuickLookService
     @State private var dropTargeted = false

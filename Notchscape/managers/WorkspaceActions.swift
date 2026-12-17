@@ -65,20 +65,18 @@ enum WorkspaceActions {
 }
 
 @MainActor
-final class CommandPaletteController: NSWindowController {
+final class CommandPaletteController {
     static let shared = CommandPaletteController()
-    private init() {
-        let panel = NSPanel(contentRect: .init(x: 0, y: 0, width: 620, height: 430), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        panel.title = "Commands"; panel.titlebarAppearsTransparent = true; panel.isReleasedWhenClosed = false
-        panel.sharingType = .none; panel.isFloatingPanel = true
-        panel.contentView = NSHostingView(rootView: CommandPaletteView().background(LiquidGlassSettingsBackground()))
-        super.init(window: panel)
+
+    func show() {
+        guard WorkspaceAccess.privateToolsAllowed else { return }
+        SettingsWindowController.shared.showPanel(.commands)
     }
-    required init?(coder: NSCoder) { fatalError() }
-    func show() { guard WorkspaceAccess.privateToolsAllowed else { return }; window?.center(); showWindow(nil); NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil) }
+
+    func close() { SettingsWindowController.shared.dismissPanel(.commands) }
 }
 
-private struct CommandPaletteView: View {
+struct CommandPaletteView: View {
     @State private var query = ""
     @State private var selected: String?
     @FocusState private var focused: Bool

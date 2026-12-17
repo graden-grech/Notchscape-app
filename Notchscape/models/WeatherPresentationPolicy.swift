@@ -28,18 +28,22 @@ struct WeatherTilePresentation: Equatable {
     let top: RGB
     let bottom: RGB
 
+    static func sky(for code: Int?) -> Sky {
+        switch code ?? -1 {
+        case 0: .clear
+        case 1, 2: .partlyCloudy
+        case 3: .overcast
+        case 45, 48: .fog
+        case 51...57, 61...67, 80...82: .rain
+        case 71...77, 85, 86: .snow
+        case 95...99: .storm
+        default: .unknown
+        }
+    }
+
     init(code: Int?, isDay: Bool, lowImpact: Bool, reduceTransparency: Bool,
          increasedContrast: Bool, reduceMotion: Bool) {
-        switch code ?? -1 {
-        case 0: sky = .clear
-        case 1, 2: sky = .partlyCloudy
-        case 3: sky = .overcast
-        case 45, 48: sky = .fog
-        case 51...57, 61...67, 80...82: sky = .rain
-        case 71...77, 85, 86: sky = .snow
-        case 95...99: sky = .storm
-        default: sky = .unknown
-        }
+        sky = Self.sky(for: code)
         self.isDay = isDay
         self.increasedContrast = increasedContrast
         simplified = lowImpact || reduceTransparency || increasedContrast

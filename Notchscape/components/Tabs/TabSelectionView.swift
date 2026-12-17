@@ -34,7 +34,6 @@ struct TabSelectionView: View {
     @Default(.showComputerConnectTab) private var showComputerConnectTab
     @Default(.showHomeAssistantTab) private var showHomeAssistantTab
     @Default(.showWallpapersTab) private var showWallpapersTab
-    @Default(.appTheme) private var appTheme
     @Default(.homeTileTransparency) private var transparency
     @GestureState private var dragActive = false
     @State private var dragX: CGFloat?
@@ -51,10 +50,7 @@ struct TabSelectionView: View {
     private var bubbleHeight: CGFloat { trackHeight - 2 * trackInset }
     private var iconGlide: Animation? {
         guard dragX == nil, allowsPillMotion else { return nil }
-        return .easeOut(duration: 0.13)
-    }
-    private var liftAnimation: Animation? {
-        allowsPillMotion ? .snappy(duration: 0.32, extraBounce: 0.09) : nil
+        return NotchscapeMotion.feedback
     }
     private var bubbleCenterX: CGFloat {
         let firstCenter = trackInset + cellWidth / 2
@@ -218,25 +214,19 @@ struct TabSelectionView: View {
     }
 
     private func pillSurface(edges: PillEdges) -> some View {
-        let clearGlass = isLifted && appTheme.hasHomeScene
         let fallback = Color(white: 0.36 + 0.08 * glassVisibility)
-        let edgeOpacity = rendering.usesNativeGlass ? 0.26 + 0.12 * glassVisibility : 0.0
+        let liftAnimation: Animation? = allowsPillMotion
+            ? NotchscapeMotion.selection : nil
 
         return Color.clear
-            .frame(width: edges.width + (isLifted ? 6 : 0), height: bubbleHeight + (isLifted ? 4 : 0))
+            .frame(width: edges.width, height: bubbleHeight)
             .notchGlassSurface(in: Capsule(), tint: .white, interactive: false,
-                               overArtwork: clearGlass, tintStrength: clearGlass ? 0.16 : 0.34,
+                               tintStrength: 0.26 * glassVisibility * (isLifted ? 0.65 : 1),
                                opaqueFill: fallback)
-            .overlay {
-                Capsule().strokeBorder(
-                    LinearGradient(colors: [.white.opacity(edgeOpacity), .white.opacity(edgeOpacity * 0.35)],
-                                   startPoint: .top, endPoint: .bottom),
-                    lineWidth: 1
-                )
-            }
-            .offset(y: isLifted ? -2 : 0)
+            .scaleEffect(isLifted ? 1.07 : 1)
+            .offset(y: isLifted ? -1 : 0)
             .animation(liftAnimation, value: isLifted)
-            .offset(x: edges.left - (isLifted ? 3 : 0))
+            .offset(x: edges.left)
     }
 
     @ViewBuilder private func tabControl(_ tab: TabModel) -> some View {
@@ -249,7 +239,18 @@ struct TabSelectionView: View {
                         Button { select(extra) } label: { Label(extra.label, systemImage: extra.icon) }
                             .accessibilityAddTraits(coordinator.currentView == extra.view ? [.isSelected] : [])
                     }
-                } label: { Image(systemName: selected ? (allTabs.first { $0.view == coordinator.currentView }?.icon ?? tab.icon) : tab.icon).frame(width: cellWidth, height: trackHeight) }
+                } label: {
+                    let selectedIcon = allTabs.first { $0.view == coordinator.currentView }?.icon
+                    Image(systemName: selected ? (selectedIcon ?? tab.icon) : tab.icon)
+                        .frame(width: max(0, cellWidth - 4), height: trackHeight - 6)
+                        .background {
+                            if !selected {
+                                Color.clear.notchGlassSurface(in: Capsule(), tint: .white, tintStrength: 0.10)
+                            }
+                        }
+                        .frame(width: cellWidth, height: trackHeight)
+                        .contentShape(.interaction, Rectangle())
+                }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden)
                 .frame(width: cellWidth, height: trackHeight)
                 .help("More pages").accessibilityLabel("More pages")
@@ -257,7 +258,7 @@ struct TabSelectionView: View {
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
             } else {
                 TabButton(label: tab.label, icon: tab.icon, selected: selected, onClick: { select(tab) }, width: cellWidth, height: trackHeight)
-                    .buttonStyle(.plain)
+                    .buttonStyle(NotchPressFeedback())
             }
         }
         .font(.system(size: 13, weight: .semibold))

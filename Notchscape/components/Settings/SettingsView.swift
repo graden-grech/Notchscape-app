@@ -17,11 +17,16 @@ import SwiftUIIntrospect
 
 struct SettingsView: View {
     @ObservedObject private var navigation = NotchSettingsNavigation.shared
+    @ObservedObject private var motionPerformance = AppPerformanceManager.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var selectedTab: String {
         get { navigation.selection }
         nonmutating set { navigation.select(newValue) }
     }
     @State private var search = ""
+    @State private var weatherSettingsPresented = false
+    @State private var presentedWeatherSettingsSection = "Weather"
+    private var allowsNavigationMotion: Bool { !reduceMotion && !motionPerformance.suppressAnimations }
     @Default(.privacyProtectionEnabled) private var privacyProtectionEnabled
     private var isSearching: Bool { !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var destinations: [NotchSettingsDestination] {
@@ -59,31 +64,20 @@ struct SettingsView: View {
 
     private var accountSidebarHeader: some View {
         NavigationLink(value: "Account") {
-            HStack(spacing: 11) {
-                Image(systemName: "person.crop.circle.fill")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(currentAccent.gradient, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Account").font(.headline)
-                    Text("Sign-in and settings sync")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            SettingsAccountSidebarLabel(accent: currentAccent)
         }
-        .accessibilityLabel("Account")
-        .accessibilityHint("Open sign-in and settings sync")
     }
 
     private var sidebarSelection: Binding<String> {
         Binding(get: {
             isSearching ? selectedTab : NotchSettingsDestination.parentID(for: selectedTab)
         }, set: { section in
+            if section == "Weather" || section == "DesktopWeather" {
+                presentedWeatherSettingsSection = section
+                weatherSettingsPresented = true
+                if isSearching { search = "" }
+                return
+            }
             selectedTab = section
             // Navigate to the leaf before restoring its parent row. Clearing
             // search must not redirect an activated child to that parent.
@@ -226,7 +220,10 @@ struct SettingsView: View {
                         GeneralSettings()
                     }
                 }
+                .id(selectedTab)
+                .transition(allowsNavigationMotion ? .opacity : .identity)
             }
+            .animation(allowsNavigationMotion ? NotchscapeMotion.navigation : nil, value: selectedTab)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .navigationTitle(NotchSettingsDestination.all.first(where: { $0.id == selectedTab })?.title ?? "Settings")
             .toolbar {
@@ -235,6 +232,7 @@ struct SettingsView: View {
                         Button { selectedTab = parent.id } label: {
                             Label(parent.title, systemImage: "chevron.backward")
                                 .labelStyle(.iconOnly)
+                                .compactMenuHitTarget()
                         }
                         .help("Back to \(parent.title)")
                         .accessibilityLabel("Back to \(parent.title)")
@@ -243,6 +241,7 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.clear)
+            .disclosureGroupStyle(FullWidthDisclosureStyle())
         }
         .navigationSplitViewStyle(.balanced)
         .searchable(text: $search, placement: .sidebar, prompt: "Search Settings")
@@ -251,6 +250,58 @@ struct SettingsView: View {
         .controlSize(.regular)
         .frame(minWidth: 760, idealWidth: 840, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
         .background(ThemeSettingsBackground(accent: currentAccent, isThemed: appTheme != .system))
+        .sheet(item: $navigation.panel, onDismiss: { SettingsWindowController.shared.restorePanelSharing() }) { panel in
+            NavigationStack {
+                settingsPanel(panel)
+                    .disclosureGroupStyle(FullWidthDisclosureStyle())
+                    .navigationTitle(panel.rawValue)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { navigation.panel = nil }
+                        }
+                    }
+                    .accentColor(currentAccent)
+                    .tint(currentAccent)
+            }
+            .frame(minWidth: 600, idealWidth: 740, minHeight: 450, idealHeight: 580)
+            .background {
+                SettingsSheetSharingGuard()
+            }
+        }
+        .sheet(isPresented: $weatherSettingsPresented) {
+            NavigationStack {
+                Group {
+                    if presentedWeatherSettingsSection == "DesktopWeather" {
+                        Form { DesktopSnowSettings() }
+                            .navigationTitle("Desktop Weather")
+                    } else {
+                        WeatherSettings(openDesktopWeather: { presentedWeatherSettingsSection = "DesktopWeather" })
+                            .navigationTitle("Weather")
+                    }
+                }
+                .id(presentedWeatherSettingsSection)
+                .transition(allowsNavigationMotion
+                    ? .asymmetric(insertion: .offset(x: 8).combined(with: .opacity), removal: .opacity)
+                    : .identity)
+                .formStyle(.grouped)
+                .disclosureGroupStyle(FullWidthDisclosureStyle())
+                .toggleStyle(CompactSwitchToggleStyle())
+                .controlSize(.regular)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { weatherSettingsPresented = false }
+                    }
+                }
+                .frame(minWidth: 520, idealWidth: 600, maxWidth: 680,
+                       minHeight: 520, idealHeight: 640, maxHeight: 760)
+                .accentColor(currentAccent)
+                .tint(currentAccent)
+            }
+            .frame(minWidth: 520, idealWidth: 600, maxWidth: 680,
+                   minHeight: 520, idealHeight: 640, maxHeight: 760)
+            .animation(allowsNavigationMotion ? NotchscapeMotion.navigation : nil,
+                       value: presentedWeatherSettingsSection)
+        }
         .accentColor(currentAccent)
         .tint(currentAccent)
         .onChange(of: privacyProtectionEnabled) { _, enabled in
@@ -260,13 +311,120 @@ struct SettingsView: View {
             if !search.isEmpty { search = "" }
         }
         .onReceive(NotificationCenter.default.publisher(for: .notchSettingsSectionRequested)) { notification in
-            if let section = notification.object as? String,
-               NotchSettingsDestination.all.contains(where: { $0.id == section && ($0.id != "Account" || AccountFeaturePolicy.enabled) }) {
-                search = ""; selectedTab = section
+            guard let section = notification.object as? String,
+                  NotchSettingsDestination.all.contains(where: { $0.id == section && ($0.id != "Account" || AccountFeaturePolicy.enabled) }) else { return }
+            if section == "Weather" || section == "DesktopWeather" {
+                navigation.panel = nil
+                presentedWeatherSettingsSection = section
+                weatherSettingsPresented = true
+                return
             }
+            weatherSettingsPresented = false
+            search = ""
+            selectedTab = section
         }
         .respectsNotchscapeMotionPreference()
     }
+
+    @ViewBuilder private func settingsPanel(_ panel: NotchSettingsPanel) -> some View {
+        switch panel {
+        case .tools:
+            ProductivityHubView(expanded: true).padding(16)
+        case .workspace:
+            WorkspaceToolsView()
+                .onAppear { WorkspaceToolsVisibility.shared.visible = true }
+                .onDisappear { WorkspaceToolsVisibility.shared.visible = false }
+        case .wallpapers:
+            WallpaperBrowserView(expanded: true).padding(16)
+        case .usage:
+            AgentUsageWheelsView(compact: false)
+        case .home:
+            HomeAssistantWindowContent(model: .shared)
+        case .windows:
+            WindowToolsView()
+                .onAppear { WindowToolsManager.shared.interfaceOpened() }
+                .onDisappear { WindowToolsManager.shared.clearPrivate() }
+        case .capture:
+            CaptureStudioView()
+                .onAppear { CaptureStudio.shared.reloadLibrary() }
+                .onDisappear {
+                    CaptureStudio.shared.clearPrivate()
+                    MediaToolsManager.shared.privacyStop()
+                }
+        case .tour:
+            SettingsTourView(
+                onFinish: { navigation.panel = nil },
+                onSkip: { navigation.panel = nil },
+                onOpenSection: { section in SettingsWindowController.shared.showWindow(section: section) })
+        case .shelf:
+            ShelfWindowContent(quickLook: ShelfWindowController.shared.quickLook)
+                .onDisappear {
+                    ShelfWindowController.shared.quickLook.hide()
+                    ShelfStateViewModel.shared.cancelFilePicker()
+                }
+        case .commands:
+            CommandPaletteView()
+        case .display:
+            let controller = DisplayCompatibilityWindowController.shared
+            ScrollView {
+                DisplayCompatibilityView(controller: controller, interceptor: controller.interceptor)
+            }
+            .onDisappear { controller.reset() }
+        }
+    }
+}
+
+private struct SettingsAccountSidebarLabel: View {
+    @ObservedObject private var account = AccountManager.shared
+    let accent: Color
+
+    var body: some View {
+        let name = account.sidebarDisplayName
+        let title = name ?? (account.user == nil ? "Sign In" : "Notchscape Account")
+        let subtitle = account.user == nil ? "Sync settings across Macs" : "Notchscape Account"
+        let initials = name.flatMap { PersonNameComponentsFormatter().personNameComponents(from: $0) }
+            .map { PersonNameComponentsFormatter.localizedString(from: $0, style: .abbreviated) } ?? ""
+
+        HStack(spacing: 11) {
+            Group {
+                if !initials.isEmpty {
+                    Text(initials)
+                        .font(.system(size: 14, weight: .semibold))
+                } else {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: 20, weight: .medium))
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(width: 34, height: 34)
+            .background(accent.gradient, in: Circle())
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline).lineLimit(1)
+                if subtitle != title {
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Open account and settings sync")
+    }
+}
+
+private struct SettingsSheetSharingGuard: NSViewRepresentable {
+    final class View: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.sharingType = .none
+        }
+    }
+
+    func makeNSView(context: Context) -> View { View() }
+    func updateNSView(_ nsView: View, context: Context) {}
 }
 
 private struct SettingsSidebarItem: View {
@@ -280,8 +438,9 @@ private struct SettingsSidebarItem: View {
     var body: some View {
         HStack(spacing: 9) {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white).frame(width: 22, height: 22)
-                .background(color.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .foregroundStyle(Color(nsColor: .contrastingForeground(on: NSColor(color))))
+                .frame(width: 22, height: 22)
+                .background(color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body)
@@ -297,24 +456,32 @@ private struct SettingsSidebarItem: View {
 
 private struct SettingsSubpageButtonStyle: ButtonStyle {
     @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var performance = AppPerformanceManager.shared
     func makeBody(configuration: Configuration) -> some View {
+        let motion = !reduceMotion && !performance.suppressAnimations
         configuration.label
+            .offset(x: configuration.isPressed && motion ? 2 : 0)
             .frame(minHeight: 44)
             .padding(.horizontal, 8)
             .background(Color.primary.opacity(configuration.isPressed ? 0.10 : isHovered ? 0.05 : 0),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
             .onHover { isHovered = $0 }
+            .animation(motion ? NotchscapeMotion.feedback : nil, value: isHovered)
+            .animation(motion ? NotchscapeMotion.feedback : nil, value: configuration.isPressed)
     }
 }
 
 struct SettingsSubpageLink: View {
     let destinationID: String
     var subtitle: String? = nil
+    var onOpen: (() -> Void)? = nil
     var body: some View {
         if let destination = NotchSettingsDestination.all.first(where: { $0.id == destinationID }) {
             Button {
-                NotificationCenter.default.post(name: .notchSettingsSectionRequested, object: destination.id)
+                if let onOpen { onOpen() }
+                else { NotificationCenter.default.post(name: .notchSettingsSectionRequested, object: destination.id) }
             } label: {
                 HStack {
                     Image(systemName: destination.symbol)
@@ -498,23 +665,26 @@ struct GeneralSettings: View {
                         name: Notification.Name.notchHeightChanged, object: nil)
                 }
                 if notchHeightMode == .custom {
-                    Slider(value: $notchHeight, in: 15...45, step: 1) {
-                        Text("Custom height (\(Int(notchHeight)) pt)")
-                            .monospacedDigit()
+                    LabeledContent("Custom height") {
+                        HStack(spacing: 8) {
+                            GlassSettingsSlider(value: $notchHeight, in: 15...45, step: 1)
+                                .accessibilityLabel("Custom height")
+                                .accessibilityValue("\(Int(notchHeight)) points")
+                            Text("\(Int(notchHeight)) pt")
+                                .monospacedDigit()
+                                .frame(minWidth: 38, alignment: .trailing)
+                                .accessibilityHidden(true)
+                        }
                     }
-                    .accessibilityValue("\(Int(notchHeight)) points")
                     .onChange(of: notchHeight) {
                         NotificationCenter.default.post(
                             name: Notification.Name.notchHeightChanged, object: nil)
                     }
                 }
                 Group {
-                Picker("Style on displays without a notch", selection: $nonNotchPresentation) {
-                    ForEach(NonNotchPresentation.allCases) { presentation in
-                        Text(presentation.title).tag(presentation)
-                    }
+                LabeledContent("Style on displays without a notch") {
+                    GlassSegments(title: "Style on displays without a notch", selection: $nonNotchPresentation, options: NonNotchPresentation.allCases) { $0.title }
                 }
-                .pickerStyle(.segmented)
                 .onChange(of: nonNotchPresentation) {
                     NotificationCenter.default.post(
                         name: Notification.Name.notchHeightChanged, object: nil)
@@ -540,11 +710,17 @@ struct GeneralSettings: View {
                         name: Notification.Name.notchHeightChanged, object: nil)
                 }
                 if nonNotchHeightMode == .custom {
-                    Slider(value: $nonNotchHeight, in: 0...40, step: 1) {
-                        Text("Custom height (\(Int(nonNotchHeight)) pt)")
-                            .monospacedDigit()
+                    LabeledContent("Custom height") {
+                        HStack(spacing: 8) {
+                            GlassSettingsSlider(value: $nonNotchHeight, in: 0...40, step: 1)
+                                .accessibilityLabel("Custom height")
+                                .accessibilityValue("\(Int(nonNotchHeight)) points")
+                            Text("\(Int(nonNotchHeight)) pt")
+                                .monospacedDigit()
+                                .frame(minWidth: 38, alignment: .trailing)
+                                .accessibilityHidden(true)
+                        }
                     }
-                    .accessibilityValue("\(Int(nonNotchHeight)) points")
                     .onChange(of: nonNotchHeight) {
                         NotificationCenter.default.post(
                             name: Notification.Name.notchHeightChanged, object: nil)
@@ -592,7 +768,7 @@ struct GeneralSettings: View {
                 Defaults.Toggle(key: .closeGestureEnabled) {
                     Text("Close gesture")
                 }
-                Slider(value: $gestureSensitivity, in: 100...300, step: 100) {
+                GlassSettingsSlider(value: $gestureSensitivity, in: 100...300, step: 100) {
                     HStack {
                         Text("Gesture sensitivity")
                         Spacer()
@@ -630,7 +806,7 @@ struct GeneralSettings: View {
             }
             Toggle("Remember last tab", isOn: $coordinator.openLastTabByDefault)
             if openNotchOnHover {
-                Slider(value: $minimumHoverDuration, in: 0...1, step: 0.1) {
+                GlassSettingsSlider(value: $minimumHoverDuration, in: 0...1, step: 0.1) {
                     HStack {
                         Text("Hover delay")
                         Spacer()
@@ -659,9 +835,9 @@ struct Charge: View {
     var body: some View {
         Form {
             Section {
-                Picker("Battery style", selection: $presentation) {
-                    ForEach(BatteryPresentationStyle.allCases) { style in Text(style.title).tag(style) }
-                }.pickerStyle(.segmented)
+                LabeledContent("Battery style") {
+                    GlassSegments(title: "Battery style", selection: $presentation, options: BatteryPresentationStyle.allCases) { $0.title }
+                }
                 Text("Original keeps the familiar indicator and popover. Enhanced adds a cleaner popover, local history and optional battery alerts. Your Original display preferences are saved separately.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Appearance") }
@@ -1739,6 +1915,7 @@ struct SportsSettings: View {
 }
 
 struct WeatherSettings: View {
+    var openDesktopWeather: (() -> Void)? = nil
     @ObservedObject private var manager = WeatherManager.shared
     @Default(.weatherEnabled) private var weatherEnabled
     @Default(.weatherUseCurrentLocation) private var useCurrentLocation
@@ -1750,11 +1927,9 @@ struct WeatherSettings: View {
         Form {
             Section("Forecast Tile") {
                 Toggle("Show weather", isOn: $weatherEnabled)
-                Picker("Placement", selection: $weatherOnLiveTab) {
-                    Text("Home").tag(false)
-                    Text("Live").tag(true)
+                LabeledContent("Placement") {
+                    GlassSegments(title: "Placement", selection: $weatherOnLiveTab, options: [false, true]) { $0 ? "Live" : "Home" }
                 }
-                .pickerStyle(.segmented)
                 .disabled(!weatherEnabled)
 
                 if weatherEnabled && !weatherOnLiveTab {
@@ -1816,7 +1991,8 @@ struct WeatherSettings: View {
                 }
             }
             Section("Desktop") {
-                SettingsSubpageLink(destinationID: "DesktopWeather", subtitle: "Choose decorative snow, rain, petals or leaves")
+                SettingsSubpageLink(destinationID: "DesktopWeather", subtitle: "Choose decorative snow, rain, petals or leaves",
+                                    onOpen: openDesktopWeather)
             }
             Section {
                 Link("Weather data by Open-Meteo", destination: URL(string: "https://open-meteo.com/")!)
@@ -2437,7 +2613,7 @@ struct Appearance: View {
                         let selectedTheme = previewTheme(for: theme)
                         if let current = appTheme.whiteHouseVariant { whiteHousePreferredVariant = current }
                         if let current = appTheme.cityscapeScene { cityscapePreferredScene = current }
-                        withAnimation(performance.suppressAnimations ? nil : .smooth(duration: 0.22)) {
+                        withAnimation(performance.suppressAnimations ? nil : NotchscapeMotion.selection) {
                             Defaults[.automaticSeasonalThemes] = false
                             appTheme = selectedTheme
                             if appIconFollowsTheme {
@@ -2695,7 +2871,7 @@ struct Appearance: View {
                         Text("\(speed, specifier: "%.1f")s")
                             .multilineTextAlignment(.trailing)
                             .foregroundStyle(.secondary)
-                        Slider(value: $speed, in: 0...2, step: 0.1)
+                        GlassSettingsSlider(value: $speed, in: 0...2, step: 0.1)
                     }
                     .padding(.vertical)
                     HStack {

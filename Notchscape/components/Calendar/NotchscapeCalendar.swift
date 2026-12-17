@@ -50,7 +50,7 @@ struct WheelPicker: View {
                             dateButton(date: date, isSelected: isSelected, id: index, cellWidth: cellWidth) {
                                 selectedDate = date
                                 byClick = true
-                                withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                                withAnimation(reduceMotion ? nil : NotchscapeMotion.selection) {
                                     scrollPosition = index
                                 }
                                 if Defaults[.enableHaptics] { haptics.toggle() }
@@ -74,7 +74,7 @@ struct WheelPicker: View {
                 let targetIndex = indexForDate(newValue)
                 if scrollPosition != targetIndex {
                     byClick = true
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                    withAnimation(reduceMotion ? nil : NotchscapeMotion.selection) {
                         scrollPosition = targetIndex
                     }
                 }

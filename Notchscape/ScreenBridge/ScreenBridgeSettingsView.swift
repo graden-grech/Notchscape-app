@@ -263,9 +263,9 @@ struct ComputerConnectNotchView: View {
                     .foregroundStyle(bridge.connected ? .green : .secondary)
                 Label("Windows", systemImage: "desktopcomputer").frame(maxWidth: .infinity)
             }
-            .font(.system(size: 12, weight: .medium))
+            .font(.callout.weight(.medium))
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
             Text(bridge.windowsMetrics.isEmpty ? bridge.status : bridge.windowsMetrics + " · " + bridge.status)
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)

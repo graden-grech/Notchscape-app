@@ -51,11 +51,7 @@ struct AddOnStoreView: View {
 
     private var browseControls: some View {
         VStack(spacing: 12) {
-            Picker("Browse add-ons", selection: $category) {
-                ForEach(AddOnCategory.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            GlassSegments(title: "Browse add-ons", selection: $category, options: AddOnCategory.allCases) { $0.rawValue }
             .accessibilityLabel("Browse add-ons")
             .controlSize(.regular)
             .frame(maxWidth: .infinity)

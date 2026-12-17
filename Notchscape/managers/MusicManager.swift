@@ -35,7 +35,6 @@ class MusicManager: ObservableObject {
     @Published var isPlaying = false
     @Published var album: String = ""
     @Published var isPlayerIdle: Bool = true
-    @Published var animations: NotchscapeAnimations = .init()
     @Published var avgColor: NSColor = .white
     @Published var bundleIdentifier: String? = nil
     @Published var songDuration: TimeInterval = 0
@@ -185,7 +184,7 @@ class MusicManager: ObservableObject {
         // Check for playback state changes (playing/paused)
         if state.isPlaying != self.isPlaying {
             NSLog("Playback state changed: \(state.isPlaying ? "Playing" : "Paused")")
-            withAnimation(.smooth) {
+            withAnimation(AppPerformanceManager.shared.suppressAnimations ? nil : NotchscapeMotion.selection) {
                 self.isPlaying = state.isPlaying
                 self.updateIdleState(state: state.isPlaying)
             }
@@ -538,7 +537,7 @@ class MusicManager: ObservableObject {
         image.averageColor { [weak self] color in
             guard let self, generation == self.artworkGeneration else { return }
             // Publish the artwork and its own color in the same SwiftUI update.
-            withAnimation(.smooth) {
+            withAnimation(AppPerformanceManager.shared.suppressAnimations ? nil : NotchscapeMotion.selection) {
                 self.usingAppIconForArtwork = usingAppIcon
                 self.albumArt = image
                 self.avgColor = color ?? .white
@@ -555,7 +554,7 @@ class MusicManager: ObservableObject {
             debounceIdleTask = Task { [weak self] in
                 guard let self = self else { return }
                 try? await Task.sleep(for: .seconds(Defaults[.waitInterval]))
-                withAnimation {
+                withAnimation(AppPerformanceManager.shared.suppressAnimations ? nil : NotchscapeMotion.selection) {
                     self.isPlayerIdle = !self.isPlaying
                 }
             }

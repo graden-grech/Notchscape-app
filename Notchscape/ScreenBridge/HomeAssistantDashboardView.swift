@@ -46,10 +46,7 @@ struct HomeAssistantDashboardView: View {
         VStack(alignment: .leading, spacing: 12) {
             header(count: entities.count)
             searchField
-            Picker("Devices", selection: $section) {
-                ForEach(DashboardSection.allCases) { item in Text(item.rawValue).tag(item) }
-            }
-            .pickerStyle(.segmented)
+            GlassSegments(title: "Devices", selection: $section, options: DashboardSection.allCases) { $0.rawValue }
 
             ScrollView {
                 if entities.isEmpty {
@@ -102,7 +99,7 @@ struct HomeAssistantDashboardView: View {
             } label: {
                 Label("Refresh Devices", systemImage: "arrow.clockwise").labelStyle(.iconOnly)
             }
-            .buttonStyle(.bordered)
+            .notchGlassButton(circular: true)
             .controlSize(.small)
             .disabled(model.busy || !model.configured)
             .help("Refresh devices")

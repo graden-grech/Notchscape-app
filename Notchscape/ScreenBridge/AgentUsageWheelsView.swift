@@ -336,7 +336,7 @@ private struct UsageRing: View {
                                 .trim(from: 0, to: min(1, max(0, percent / 100)))
                                 .stroke(color.gradient, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
-                                .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: percent)
+                                .animation(reduceMotion ? nil : NotchscapeMotion.activity, value: percent)
                         }
                         percentageText(percent, size: diameter * 0.24)
                     }
@@ -363,7 +363,7 @@ private struct UsageRing: View {
                 let end = range.lowerBound + (range.upperBound - range.lowerBound) * CGFloat(percent / 100)
                 circle.trim(from: range.lowerBound, to: end)
                     .stroke(color.gradient, style: style)
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: percent)
+                    .animation(reduceMotion ? nil : NotchscapeMotion.activity, value: percent)
             }
         }
         .rotationEffect(.degrees(180))
@@ -394,36 +394,13 @@ private struct UsageRing: View {
 }
 
 @MainActor
-final class AgentUsageWindowController: NSWindowController, NSWindowDelegate {
+final class AgentUsageWindowController {
     static let shared = AgentUsageWindowController()
-
-    private init() {
-        let window = NSWindow(
-            contentRect: .init(x: 0, y: 0, width: 700, height: 500),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "AI Usage"
-        window.isReleasedWhenClosed = false
-        window.minSize = .init(width: 560, height: 400)
-        window.toolbarStyle = .unified
-        window.titlebarSeparatorStyle = .none
-        window.sharingType = .none
-        window.contentView = NSHostingView(rootView: AgentUsageWheelsView(compact: false))
-        super.init(window: window)
-        window.delegate = self
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
 
     func show() {
         guard WorkspaceAccess.privateToolsAllowed else { return }
-        if window?.isVisible != true { window?.center() }
-        showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        SettingsWindowController.shared.showPanel(.usage)
     }
 
-    override func close() { super.close() }
+    func close() { SettingsWindowController.shared.dismissPanel(.usage) }
 }

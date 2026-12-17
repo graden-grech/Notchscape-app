@@ -11,7 +11,6 @@ extension Defaults.Keys {
 struct HomeSnowDecoration: View {
     let tileID: String
     @ObservedObject private var snow = DesktopSnowManager.shared
-    @Default(.desktopSnowSeason) private var seasonID
     @Default(.desktopSnowEnabled) private var enabled
     @Default(.desktopSnowHomeWidgets) private var homeWidgets
     @Default(.desktopSnowHomeSnowman) private var homeSnowman
@@ -20,7 +19,7 @@ struct HomeSnowDecoration: View {
     @Default(.desktopSnowMoundSpacing) private var moundSpacing
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    private var season: DesktopSnowSeason { DesktopSnowSeason(rawValue: seasonID) ?? .winterDawn }
+    private var season: DesktopSnowSeason { snow.season }
 
     var body: some View {
         Group {

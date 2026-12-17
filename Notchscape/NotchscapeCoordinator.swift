@@ -222,7 +222,7 @@ class NotchscapeCoordinator: ObservableObject {
             }
         }
         Task { @MainActor in
-            withAnimation(.smooth) {
+            withAnimation(AppPerformanceManager.shared.suppressAnimations ? nil : NotchscapeMotion.activity) {
                 self.sneakPeek.show = status
                 self.sneakPeek.type = type
                 self.sneakPeek.value = value
@@ -271,7 +271,7 @@ class NotchscapeCoordinator: ObservableObject {
         browser: BrowserType = .chromium
     ) {
         Task { @MainActor in
-            withAnimation(.smooth) {
+            withAnimation(AppPerformanceManager.shared.suppressAnimations ? nil : NotchscapeMotion.activity) {
                 self.expandingView.show = status
                 self.expandingView.type = type
                 self.expandingView.value = value

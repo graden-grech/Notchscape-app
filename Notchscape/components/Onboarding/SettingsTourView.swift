@@ -2,42 +2,16 @@ import SwiftUI
 import AppKit
 import Defaults
 
-/// Replay has its own standard window, so a theme or import sheet in Settings
-/// never competes with the tour for the same presentation slot.
 @MainActor
-final class SettingsTourWindowController: NSWindowController {
+final class SettingsTourWindowController {
     static let shared = SettingsTourWindowController()
-    private init() { super.init(window: nil) }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func show() {
-        if let window, window.isVisible {
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
-            return
-        }
-        let tourWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640),
-                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        tourWindow.title = "Notchscape Settings Tour"
-        tourWindow.identifier = NSUserInterfaceItemIdentifier("NotchscapeSettingsTourWindow")
-        tourWindow.isRestorable = false
-        tourWindow.isReleasedWhenClosed = false
-        tourWindow.contentView = NSHostingView(rootView: SettingsTourView(
-            onFinish: { [weak tourWindow] in tourWindow?.close() },
-            onSkip: { [weak tourWindow] in tourWindow?.close() },
-            onOpenSection: { [weak tourWindow] section in
-                tourWindow?.close()
-                SettingsWindowController.shared.showWindow(section: section)
-            }))
-        self.window = tourWindow
-        tourWindow.center()
-        NSApp.activate(ignoringOtherApps: true)
-        tourWindow.makeKeyAndOrderFront(nil)
+        guard WorkspaceAccess.unlocked else { return }
+        SettingsWindowController.shared.showPanel(.tour)
     }
 }
 
-/// Shared first-run/replay tour. No feature preference bindings or permission
-/// requests: each optional Open Settings action goes to the real settings page.
 struct SettingsTourView: View {
     @Default(.privacyProtectionEnabled) private var privacyProtectionEnabled
     @State private var progress = SettingsTourProgress()

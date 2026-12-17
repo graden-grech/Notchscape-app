@@ -358,10 +358,11 @@ struct HomeAssistantSettingsView:View {
             }
 
             Section("Connection setup") {
-                Picker("Connect using", selection: $connection) {
-                    ForEach(Connection.allCases) { Text($0.rawValue).tag($0) }
+                LabeledContent("Connect using") {
+                    GlassSegments(title: "Connect using", selection: $connection,
+                                  options: Connection.allCases) { $0.rawValue }
+                        .frame(minWidth: 260, idealWidth: 300, maxWidth: 340)
                 }
-                .pickerStyle(.segmented)
                 ForEach(Array(connection.steps.enumerated()), id: \.offset) { index, step in
                     LabeledContent("Step \(index + 1)") {
                         Text(step).multilineTextAlignment(.leading)
@@ -449,31 +450,15 @@ struct HomeAssistantSettingsView:View {
 }
 
 @MainActor
-final class HomeAssistantWindowController: NSWindowController {
-    static let shared = HomeAssistantWindowController(window: nil)
+final class HomeAssistantWindowController {
+    static let shared = HomeAssistantWindowController()
 
     func show() {
         guard WorkspaceAccess.privateToolsAllowed else { return }
-        if window == nil {
-            let dashboard = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 790, height: 570),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                backing: .buffered, defer: false
-            )
-            dashboard.title = "Home Dashboard"
-            dashboard.minSize = NSSize(width: 640, height: 460)
-            dashboard.sharingType = .none
-            dashboard.isReleasedWhenClosed = false
-            dashboard.contentView = NSHostingView(
-                rootView: HomeAssistantWindowContent(model: .shared)
-            )
-            dashboard.center()
-            window = dashboard
-        }
-        showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        SettingsWindowController.shared.showPanel(.home)
     }
+
+    func close() { SettingsWindowController.shared.dismissPanel(.home) }
 }
 
 struct HomeAssistantNotchView: View {

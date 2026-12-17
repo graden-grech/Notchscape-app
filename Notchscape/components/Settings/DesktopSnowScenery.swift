@@ -85,7 +85,7 @@ struct DesktopSnowSceneryEditor: View {
             if let item = selected {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(item.kind.title).font(.subheadline.weight(.medium))
-                    Slider(value: Binding(get: { item.x }, set: { value in update(item.id) { $0.x = value } }), in: 0.04...0.96).accessibilityLabel("Scenery item horizontal position")
+                    GlassSettingsSlider(value: Binding(get: { item.x }, set: { value in update(item.id) { $0.x = value } }), in: 0.04...0.96).accessibilityLabel("Scenery item horizontal position")
                     HStack {
                         Button("Flip", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") { update(item.id) { $0.flipped.toggle() } }
                             .buttonStyle(.bordered).accessibilityLabel("Flip selected item")

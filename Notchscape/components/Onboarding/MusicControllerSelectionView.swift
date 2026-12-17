@@ -115,7 +115,7 @@ struct ControllerOptionView: View {
                 .strokeBorder(isSelected ? Color.effectiveAccent : Color.secondary.opacity(0.3))
                 .allowsHitTesting(false)
         }
-        .animation(.easeOut(duration: 0.13), value: isSelected)
+        .animation(NotchscapeMotion.feedback, value: isSelected)
         .respectsNotchscapeMotionPreference()
     }
 }

@@ -141,9 +141,10 @@ struct NotchscapeHeader: View {
                                     .frame(width: 28, height: 28)
                                     .contentShape(Circle())
                                     .liquidGlassCapsule()
+                                    .compactMenuHitTarget(width: 36)
                             }
-                            .buttonStyle(.plain)
-                            .padding(.leading, 7)
+                            .buttonStyle(NotchPressFeedback())
+                            .padding(.leading, 3)
                             .help(menuBarArrowLabel)
                             .accessibilityLabel(menuBarArrowLabel)
                         }
@@ -162,7 +163,7 @@ struct NotchscapeHeader: View {
             }
 
             NotchGlassControlGroup(spacing: 4) {
-              HStack(spacing: 4) {
+                HStack(alignment: .center, spacing: 4) {
                 if vm.notchState == .open {
                     if vm.isEditingHomeLayout && coordinator.currentView == .home {
                         Button {
@@ -189,7 +190,7 @@ struct NotchscapeHeader: View {
                                     .contentShape(Circle())
                                     .liquidGlassCapsule()
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(NotchPressFeedback())
                             .help("Mirror")
                             .accessibilityLabel("Mirror")
                             .disabled(modes.active?.hidesPrivateContent == true)
@@ -201,14 +202,14 @@ struct NotchscapeHeader: View {
                                 }
                                 
                             }) {
-                                Image(systemName: "gear")
+                                Image(systemName: "gearshape")
                                     .foregroundStyle(Color.white)
                                     .font(.system(size: 16, weight: .medium))
-                                    .frame(width: NotchHeaderMetrics.controlHeight, height: NotchHeaderMetrics.controlHeight)
+                                    .frame(width: NotchHeaderMetrics.controlHeight, height: NotchHeaderMetrics.controlHeight, alignment: .center)
                                     .contentShape(Circle())
                                     .liquidGlassCapsule()
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(NotchPressFeedback())
                             .help("Settings")
                             .accessibilityLabel("Settings")
                             .contextMenu { WorkspaceModeMenu() }

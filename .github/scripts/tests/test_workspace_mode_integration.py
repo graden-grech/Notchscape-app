@@ -27,7 +27,9 @@ class WorkspaceModeIntegrationTests(unittest.TestCase):
 
     def test_private_tools_cannot_reopen(self):
         view = self.source("components/Settings/ProductivityViews.swift")
-        self.assertIn("guard WorkspaceModeManager.shared.active?.hidesPrivateContent != true", view)
+        self.assertIn("guard WorkspaceAccess.privateToolsAllowed else { return }", view)
+        access = self.source("managers/WorkspaceActions.swift")
+        self.assertIn("privateToolsAllowed: Bool { unlocked && WorkspaceModeManager.shared.active?.hidesPrivateContent != true }", access)
         self.assertIn("if modes.active?.hidesPrivateContent == true { PresentationModePlaceholder() }", view)
         tools = self.source("managers/LocalToolsManager.swift")
         self.assertIn("paused = locked || userPaused || privateContentHidden", tools)

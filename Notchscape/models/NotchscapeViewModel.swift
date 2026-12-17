@@ -13,8 +13,6 @@ class NotchscapeViewModel: NSObject, ObservableObject {
     @ObservedObject var coordinator = NotchscapeCoordinator.shared
     @ObservedObject var detector = FullscreenMediaDetector.shared
 
-    let animationLibrary: NotchscapeAnimations = .init()
-    let animation: Animation?
 
     @Published var contentType: ContentType = .normal
     @Published private(set) var notchState: NotchState = .closed
@@ -77,7 +75,6 @@ class NotchscapeViewModel: NSObject, ObservableObject {
     }
 
     init(screenUUID: String? = nil) {
-        animation = animationLibrary.animation
 
         super.init()
         
@@ -121,7 +118,7 @@ class NotchscapeViewModel: NSObject, ObservableObject {
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] shouldHide in
-                withAnimation(.smooth) {
+                withAnimation(AppPerformanceManager.shared.suppressAnimations ? nil : NotchscapeMotion.activity) {
                     self?.hideOnClosed = shouldHide
                 }
             }
@@ -258,7 +255,7 @@ class NotchscapeViewModel: NSObject, ObservableObject {
 
     func closeHello() {
         Task { @MainActor in
-            withAnimation(animationLibrary.animation) {
+            withAnimation(AppPerformanceManager.shared.suppressAnimations ? nil : NotchscapeMotion.surface(open: false)) {
                 coordinator.helloAnimationRunning = false
                 close()
             }

@@ -143,14 +143,17 @@ struct AudioRoutingControlsView: View {
                 ForEach(routing.preferred, id: \.self) { uid in
                     HStack {
                         Text(routing.outputs.first { $0.uid == uid }?.name ?? "Disconnected preferred output")
-                        Spacer(); Button { routing.move(uid, by: -1) } label: { Image(systemName: "arrow.up") }.help("Move up")
-                        Button { routing.move(uid, by: 1) } label: { Image(systemName: "arrow.down") }.help("Move down")
+                        Spacer(); Button { routing.move(uid, by: -1) } label: { Image(systemName: "arrow.up").glassArrowTarget() }
+                            .buttonStyle(NotchPressFeedback()).help("Move up")
+                        Button { routing.move(uid, by: 1) } label: { Image(systemName: "arrow.down").glassArrowTarget() }
+                            .buttonStyle(NotchPressFeedback()).help("Move down")
                         Button("Remove") { routing.removePreferred(uid) }
                     }.font(.caption)
                 }
                 ForEach(routing.outputs.filter { !routing.preferred.contains($0.uid) }) { route in Button("Add \(route.name)") { routing.togglePreferred(route) } }
                 Text("Off by default. Uses stable device IDs and hot-plug events; never changes an unavailable device or records audio.").font(.caption2).foregroundStyle(.secondary)
             }
+            .disclosureGroupStyle(FullWidthDisclosureStyle())
             if let message = routing.message { Text(message).font(.caption).foregroundStyle(.orange) }
         }.toggleStyle(CompactSwitchToggleStyle()).onAppear { routing.configure() }
     }

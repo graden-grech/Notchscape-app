@@ -400,6 +400,42 @@ import Foundation
         let standard = DesktopSnowOptions(intensity: 1, speed: 1, wind: 0.1)
         check(!DesktopSnowOptions().pointerSweep && DesktopSnowOptions(pointerSweep: true).bounded.pointerSweep,
               "settled-bank pointer sweep is opt-in and survives option bounding")
+
+        let bottomSize = CGSize(width: 1_440, height: 900)
+        let progressiveBottomSurface = DesktopSnowSurface(id: 1, kind: .bottom, left: 0, right: 1_440, y: 1)
+        let bottomOptions = DesktopSnowOptions(intensity: 0.8)
+        var bottomSnow = DesktopSnowSimulation(size: bottomSize, seed: 1_001)!
+        bottomSnow.updateSurfaces([progressiveBottomSurface], accumulating: true)
+        bottomSnow.seedInitialSnow(options: bottomOptions, lowImpact: false)
+        for _ in 0..<150 { bottomSnow.step(seconds: 1 / 30, options: bottomOptions, lowImpact: false) }
+        let earlyBottomHeight = bottomSnow.banks[0].heights.reduce(0, +)
+        let earlyBottomSilhouette = DesktopSnowPolicy.moundSilhouettes(for: bottomSnow.banks[0], options: bottomOptions)
+            .flatMap(\.points).map(\.y).max() ?? 0
+        for _ in 0..<150 { bottomSnow.step(seconds: 1 / 30, options: bottomOptions, lowImpact: false) }
+        let laterBottomHeight = bottomSnow.banks[0].heights.reduce(0, +)
+        let laterBottomSilhouette = DesktopSnowPolicy.moundSilhouettes(for: bottomSnow.banks[0], options: bottomOptions)
+            .flatMap(\.points).map(\.y).max() ?? 0
+        check(earlyBottomHeight > 0 && earlyBottomSilhouette > 0.5,
+              "ground snow forms a visible bottom-edge pile during the first seconds")
+        check(laterBottomHeight > earlyBottomHeight && laterBottomSilhouette > earlyBottomSilhouette,
+              "bottom-edge snow continues building as flakes land")
+        var customProgressionOptions = bottomOptions
+        customProgressionOptions.baseDepth = 5
+        customProgressionOptions.customBottomLayout = true
+        customProgressionOptions.authoredMounds = [.init(center: 0.5, width: 0.12, height: 7)]
+        var customBottomSnow = DesktopSnowSimulation(size: bottomSize, seed: 1_001)!
+        customBottomSnow.updateSurfaces([progressiveBottomSurface], accumulating: true)
+        customBottomSnow.seedInitialSnow(options: customProgressionOptions, lowImpact: false)
+        let authoredOnlyCount = DesktopSnowPolicy.moundSilhouettes(
+            for: customBottomSnow.banks[0], options: customProgressionOptions).count
+        for _ in 0..<300 { customBottomSnow.step(seconds: 1 / 30, options: customProgressionOptions, lowImpact: false) }
+        let customBank = customBottomSnow.banks[0]
+        let customSilhouettes = DesktopSnowPolicy.moundSilhouettes(for: customBank, options: customProgressionOptions)
+        let customPeak = customSilhouettes.flatMap(\.points).map(\.y).max() ?? 0
+        check(customBank.heights.contains(where: { $0 > 0 }) && customSilhouettes.count > authoredOnlyCount,
+              "falling flakes also accumulate over a custom manually placed bottom layout")
+        check(customPeak <= customProgressionOptions.bottomLimit,
+              "natural snow remains within the bottom limit above the saved custom base and mounds")
         first.updateSurfaces([landingEdge], accumulating: true)
         second.updateSurfaces([landingEdge], accumulating: true)
         first.seedInitialSnow(options: standard, lowImpact: false)

@@ -43,6 +43,7 @@ struct ContentView: View {
     @State private var anyDropDebounceTask: Task<Void, Never>?
     @State private var closedActivityPage: ClosedActivityPage = .combined
     @State private var agentDetailExpanded = false
+    @State private var animateAirDropArrival = false
 
     @State private var gestureProgress: CGFloat = .zero
 
@@ -83,11 +84,17 @@ struct ContentView: View {
 
     private var motionEnabled: Bool { !reduceMotion && !performance.suppressAnimations }
     private var surfaceMotion: Animation? {
-        motionEnabled ? .smooth(duration: vm.notchState == .open ? 0.34 : 0.28) : nil
+        motionEnabled ? NotchscapeMotion.surface(open: vm.notchState == .open) : nil
     }
-    private var settleMotion: Animation? { motionEnabled ? .smooth(duration: 0.25) : nil }
+    private var settleMotion: Animation? { motionEnabled ? NotchscapeMotion.selection : nil }
+    private var menuBarRevealMotion: Animation? {
+        guard motionEnabled else { return nil }
+        let curve = ExternalMenuBarRevealPolicy.transitionControlPoints
+        return .timingCurve(curve.x1, curve.y1, curve.x2, curve.y2,
+                            duration: ExternalMenuBarRevealPolicy.transitionDuration)
+    }
     private var activityMotion: Animation? {
-        motionEnabled && modes.active?.hidesPrivateContent != true ? .smooth(duration: 0.28) : nil
+        motionEnabled && modes.active?.hidesPrivateContent != true ? NotchscapeMotion.activity : nil
     }
 
     private struct SurfaceState: Equatable {
@@ -141,7 +148,8 @@ struct ContentView: View {
             bottomCornerRadius: ((vm.notchState == .open) && Defaults[.cornerRadiusScaling])
                 ? expandedBottomCornerRadius
                 : cornerRadiusInsets.closed.bottom,
-            detached: vm.menuBarRevealed || overflowMusicOffset > 0 ? 1 : 0
+            detached: vm.menuBarRevealed || overflowMusicOffset > 0 ? 1 : 0,
+            revealRounding: vm.menuBarRevealed ? 1 : 0
         )
     }
 
@@ -402,7 +410,7 @@ struct ContentView: View {
                         radius: Defaults[.cornerRadiusScaling] ? 6 : 4
                     )
                     .animation(surfaceMotion, value: SurfaceState(open: isOpen, size: isOpen ? expandedSize : vm.notchSize))
-                    .animation(settleMotion, value: vm.menuBarRevealed)
+                    .animation(menuBarRevealMotion, value: vm.menuBarRevealed)
                     .conditionalModifier(usesNotchlessIslandPresentation) { view in
                         view.contentShape(
                             RoundedRectangle(
@@ -552,7 +560,10 @@ struct ContentView: View {
         .onChange(of: sportsActivitiesEnabled) { _, _ in
             sportsManager.configurationChanged()
         }
-        .onChange(of: coordinator.currentView) { _, _ in vm.refreshOpenNotchSize() }
+        .onChange(of: coordinator.currentView) { previous, next in
+            animateAirDropArrival = motionEnabled && previous == .live && next == .shelf && vm.notchState == .open
+            vm.refreshOpenNotchSize()
+        }
         .onChange(of: agentUsageEnabled) { _, _ in vm.refreshOpenNotchSize() }
         .onChange(of: weatherOnLiveTab) { _, _ in vm.refreshOpenNotchSize() }
         .onChange(of: appTheme) { _, _ in vm.refreshOpenNotchSize() }
@@ -786,7 +797,7 @@ struct ContentView: View {
                             case .live:
                                 LiveDashboardView()
                             case .shelf:
-                                ShelfView()
+                                ShelfView(animateAirDropArrival: animateAirDropArrival)
                             case .system:
                                 SystemDashboardView()
                             case .tools:
@@ -800,11 +811,14 @@ struct ContentView: View {
                             }
                         }
                         .id(coordinator.currentView)
-                        .transition(.opacity)
+                        .transition(motionEnabled ? .asymmetric(
+                            insertion: .offset(y: 4).combined(with: .opacity),
+                            removal: .opacity
+                        ) : .identity)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .animation(motionEnabled ? .easeInOut(duration: 0.18) : nil, value: coordinator.currentView)
+                .animation(motionEnabled ? NotchscapeMotion.navigation : nil, value: coordinator.currentView)
                 .transaction {
                     if modes.active?.hidesPrivateContent == true {
                         $0.animation = nil
@@ -904,7 +918,7 @@ struct ContentView: View {
                     guard let currentIndex = pages.firstIndex(of: closedActivityPage) else { return }
                     let delta = value.translation.width < 0 ? 1 : -1
                     let nextIndex = (currentIndex + delta + pages.count) % pages.count
-                    withAnimation(.snappy(duration: 0.28)) {
+                    withAnimation(motionEnabled ? NotchscapeMotion.selection : nil) {
                         closedActivityPage = pages[nextIndex]
                     }
                 }
@@ -948,18 +962,13 @@ struct ContentView: View {
     @ViewBuilder
     func AgentActivityBadge(activity: AgentActivity, providerSymbol: Bool) -> some View {
         let isClaude = activity.provider.localizedCaseInsensitiveContains("claude")
-        let accent: Color = switch activity.state {
-        case .completed: .green
-        case .usageLimited: .red
-        default: AgentProviderStyle.accent(for: activity.provider)
-        }
         let side = max(0, vm.effectiveClosedNotchHeight - 12)
         let symbolOverride = activity.state == .working && !providerSymbol
             ? "waveform.path"
             : nil
 
         Button {
-            withAnimation(.snappy(duration: 0.3)) {
+            withAnimation(motionEnabled ? NotchscapeMotion.activity : nil) {
                 agentDetailExpanded.toggle()
             }
         } label: {
@@ -979,7 +988,7 @@ struct ContentView: View {
                             .lineLimit(1)
                         Text(activity.detail)
                             .font(.caption2)
-                            .foregroundStyle(accent)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     .frame(width: 112, alignment: .leading)
@@ -987,7 +996,7 @@ struct ContentView: View {
                 }
             }
             .padding(.trailing, agentDetailExpanded ? 7 : 0)
-            .liquidGlassCapsule(tint: accent)
+            .liquidGlassCapsule()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(activity.title), \(activity.provider), \(activity.state.label), \(activity.detail)")
@@ -1049,7 +1058,7 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 9)
                 .frame(width: 154, height: side, alignment: .leading)
-                .liquidGlassCapsule(tint: .blue)
+                .liquidGlassCapsule()
             }
             .buttonStyle(.plain)
             .disabled(destination == nil)
@@ -1139,7 +1148,12 @@ struct ContentView: View {
                 if let download { downloadWatcher.reveal(download) }
             } label: {
                 HStack(spacing: 7) {
-                    if !finished { ProgressView().controlSize(.mini) }
+                    if finished {
+                        Image(systemName: "checkmark").foregroundStyle(.green)
+                            .accessibilityHidden(true)
+                    } else {
+                        ProgressView().controlSize(.mini)
+                    }
                     VStack(alignment: .leading, spacing: 0) {
                         Text(finished ? "Download finished" : "Downloading")
                             .font(.caption2.weight(.semibold))
@@ -1149,7 +1163,7 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 9)
                 .frame(width: 154, height: side, alignment: .leading)
-                .liquidGlassCapsule(tint: finished ? .green : .blue)
+                .liquidGlassCapsule()
             }
             .buttonStyle(.plain)
         }
@@ -1308,6 +1322,7 @@ struct ContentView: View {
             .padding(.horizontal, 14)
             .frame(width: 342, height: 62)
             .background(.black, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(Rectangle())
             .overlay {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(.white.opacity(0.12), lineWidth: 0.75)
@@ -1742,8 +1757,8 @@ struct LockedNotchHomeView: View {
                 expanded = true
             }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88), value: expanded)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: faceActivity.phase)
+        .animation(reduceMotion ? nil : NotchscapeMotion.surface(open: expanded), value: expanded)
+        .animation(reduceMotion ? nil : NotchscapeMotion.selection, value: faceActivity.phase)
         .onChange(of: faceActivity.phase) { _, phase in
             if endPreview == nil, faceActivity.expandedGuidance, phase == .scanning { expanded = true }
             if phase == .hidden { expanded = false }

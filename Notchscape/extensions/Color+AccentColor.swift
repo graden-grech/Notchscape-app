@@ -46,8 +46,11 @@ extension NSColor {
     /// Choose readable text for a solid accent fill, including manual colors.
     /// Keep resolution dynamic so light/dark appearance changes stay in sync.
     static var effectiveAccentForeground: NSColor {
-        let accent = effectiveAccent
-        return NSColor(name: nil) { appearance in
+        contrastingForeground(on: effectiveAccent)
+    }
+
+    static func contrastingForeground(on accent: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
             var foreground = NSColor.white
             appearance.performAsCurrentDrawingAppearance {
                 guard let rgb = accent.usingColorSpace(.sRGB) else { return }

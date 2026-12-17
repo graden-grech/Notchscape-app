@@ -352,9 +352,9 @@ struct DesktopSnowSimulation: Equatable, Sendable {
             if particle.y < -12 || (particle.shedding && particle.age > DesktopSnowPolicy.maximumSheddingLifetime) { continue }
             if options.accumulation, particle.velocityY < 0,
                let hit = landing(x: particle.x, from: previousY, to: particle.y, options: options) {
-                if banks[hit.bank].surface.kind != .bottom || !options.customBottomLayout {
-                    deposit(at: hit.bank, bin: hit.bin, amount: particle.radius * 0.22, options: options)
-                }
+                let impactScale = banks[hit.bank].surface.kind == .bottom
+                    ? DesktopSnowPolicy.bottomDisplayDepositMultiplier : 1
+                deposit(at: hit.bank, bin: hit.bin, amount: particle.radius * 0.22 * impactScale, options: options)
                 continue
             }
             kept.append(particle)
@@ -432,11 +432,25 @@ struct DesktopSnowSimulation: Equatable, Sendable {
     }
 
     private mutating func deposit(at index: Int, bin: Int, amount: Double, options: DesktopSnowOptions) {
-        let limit = banks[index].surface.kind == .bottom ? max(0, options.bottomLimit - options.baseDepth) : 11.0
-        guard limit > 0 else { return }
-        banks[index].heights[bin] = min(limit, banks[index].heights[bin] + amount)
+        let bank = banks[index]
+        func remainingCapacity(at bin: Int) -> Double {
+            guard bank.surface.kind == .bottom else { return 11 }
+            let supportHeight: Double
+            if options.customBottomLayout {
+                let x = (Double(bin) + 0.5) * bank.binWidth
+                supportHeight = DesktopSnowPolicy.authoredBottomHeight(
+                    width: bank.surface.right - bank.surface.left, x: x, options: options)
+            } else {
+                supportHeight = options.baseDepth
+            }
+            return max(0, options.bottomLimit - supportHeight)
+        }
+        let capacity = remainingCapacity(at: bin)
+        guard capacity > 0 else { return }
+        banks[index].heights[bin] = min(capacity, banks[index].heights[bin] + amount)
         for adjacent in [bin - 1, bin + 1] where banks[index].heights.indices.contains(adjacent) {
-            banks[index].heights[adjacent] = min(limit, banks[index].heights[adjacent] + amount * 0.22)
+            let adjacentCapacity = remainingCapacity(at: adjacent)
+            banks[index].heights[adjacent] = min(adjacentCapacity, banks[index].heights[adjacent] + amount * 0.22)
         }
     }
 
@@ -479,6 +493,9 @@ enum DesktopSnowPolicy {
     static let maximumSurfaces = 24
     static let maximumBinsPerSurface = 128
     static let maximumShedPerUpdate = 8
+    /// Ground flakes need a stronger settled contribution so the bottom-edge
+    /// silhouette becomes visible within an ordinary snowfall session.
+    static let bottomDisplayDepositMultiplier = 3.0
     static let maximumSweepPerStep = 2
     static let maximumSheddingParticles = 12
     static let maximumSheddingSpeed = 75.0
@@ -525,7 +542,8 @@ enum DesktopSnowPolicy {
         guard let width = moundBankWidth(bank), bank.heights.allSatisfy({ $0.isFinite && $0 >= 0 }) else { return [] }
         let options = rawOptions.bounded
         if bank.surface.kind == .bottom, options.customBottomLayout {
-            return authoredBottomSilhouettes(width: width, options: options)
+            return authoredBottomSilhouettes(width: width, options: options) +
+                accumulatedBottomSilhouettes(bank: bank, width: width, options: options)
         }
         let count = moundCount(width: width, kind: bank.surface.kind, spacing: options.moundSpacing)
         var result: [DesktopSnowMound] = []
@@ -571,6 +589,33 @@ enum DesktopSnowPolicy {
             if let silhouette = authoredMoundSilhouette(width: width, mound: mound, options: options) {
                 result.append(silhouette)
             }
+        }
+        return result
+    }
+
+    /// Natural flakes layer over a user's fixed base and authored mounds
+    /// without rewriting those saved shapes. The same bins drive collision so
+    /// later flakes land on the visible accumulated contour.
+    private static func accumulatedBottomSilhouettes(bank: DesktopSnowBank, width: Double,
+                                                       options: DesktopSnowOptions) -> [DesktopSnowMound] {
+        var naturalOptions = options
+        naturalOptions.baseDepth = 0
+        naturalOptions.customBottomLayout = false
+        naturalOptions.authoredMounds = []
+        let count = moundCount(width: width, kind: .bottom, spacing: naturalOptions.moundSpacing)
+        var result: [DesktopSnowMound] = []
+        result.reserveCapacity(count)
+        for index in 0..<count {
+            guard includesMound(seed: bank.surface.id, index: index, count: count) else { continue }
+            let profile = moundProfile(bank: bank, width: width, index: index, count: count,
+                                       widthScale: naturalOptions.moundWidth)
+            let points = (0...profile.segments).map { pointIndex -> CGPoint in
+                let point = moundPoint(bank: bank, profile: profile, index: pointIndex,
+                                       heightScale: naturalOptions.moundHeight, options: naturalOptions)
+                let support = authoredBottomHeight(width: width, x: Double(point.x), options: options)
+                return CGPoint(x: point.x, y: min(Double(point.y), max(0, options.bottomLimit - support)))
+            }
+            if points.contains(where: { $0.y > 0 }) { result.append(.init(points: points)) }
         }
         return result
     }
@@ -673,7 +718,10 @@ enum DesktopSnowPolicy {
     static func settledHeight(for bank: DesktopSnowBank, at localX: Double, boundedOptions options: DesktopSnowOptions) -> Double {
         guard localX.isFinite, let width = moundBankWidth(bank), localX >= 0, localX <= width else { return 0 }
         if bank.surface.kind == .bottom, options.customBottomLayout {
-            return authoredBottomHeight(width: width, x: localX, options: options)
+            let authored = authoredBottomHeight(width: width, x: localX, options: options)
+            let accumulated = accumulatedBottomSilhouettes(bank: bank, width: width, options: options)
+                .map { contourHeight(for: $0, at: localX) }.max() ?? 0
+            return min(options.bottomLimit, authored + accumulated)
         }
         let count = moundCount(width: width, kind: bank.surface.kind, spacing: options.moundSpacing)
         let index = min(count - 1, Int(localX / (width / Double(count))))
@@ -691,7 +739,7 @@ enum DesktopSnowPolicy {
         return moundHeight
     }
 
-    private static func authoredBottomHeight(width: Double, x: Double, options: DesktopSnowOptions) -> Double {
+    static func authoredBottomHeight(width: Double, x: Double, options: DesktopSnowOptions) -> Double {
         var height = options.baseDepth > 0 ? contourHeight(for: baseSilhouette(width: width, depth: options.baseDepth), at: x) : 0
         guard options.bottomLimit > options.baseDepth else { return height }
         for mound in options.authoredMounds where mound.isValid && mound.height > 0 {

@@ -36,7 +36,7 @@ struct DockWorkspaceSettings: View {
                 }.notchGlassButton().disabled(!hideSystemDock && dockVisibility.statusText == nil)
                 DisclosureGroup("Layout Options") {
                     HStack(spacing: 12) {
-                        Slider(value: $barIconSize, in: 32...64) { Text("App icon size") }
+                        GlassSettingsSlider(value: $barIconSize, in: 32...64) { Text("App icon size") }
                             .accessibilityValue("\(Int(barIconSize.rounded())) points")
                         Text("\(Int(barIconSize.rounded())) pt").monospacedDigit().frame(width: 44)
                             .accessibilityHidden(true)
@@ -155,10 +155,10 @@ struct DockWorkspaceSettings: View {
                              earlier: @escaping () -> Void, later: @escaping () -> Void) -> some View {
         NotchGlassControlGroup {
             HStack(spacing: 8) {
-                Button(action: earlier) { Image(systemName: "chevron.up") }
+                Button(action: earlier) { Image(systemName: "chevron.up").compactMenuHitTarget() }
                     .notchGlassButton()
                     .disabled(first).accessibilityLabel("Move \(title) earlier")
-                Button(action: later) { Image(systemName: "chevron.down") }
+                Button(action: later) { Image(systemName: "chevron.down").compactMenuHitTarget() }
                     .notchGlassButton()
                     .disabled(last).accessibilityLabel("Move \(title) later")
             }
@@ -524,10 +524,12 @@ private struct DockQuickLaunchWheel: View {
                 .padding(.horizontal, 4)
 
                 HStack(spacing: 14) {
-                    Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.left") }
+                    Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.left").glassArrowTarget() }
+                        .buttonStyle(NotchPressFeedback())
                         .disabled(page == 0).accessibilityLabel("Previous quick launch page")
                     Text("\(page + 1) of \(pageCount)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    Button { page = min(pageCount - 1, page + 1) } label: { Image(systemName: "chevron.right") }
+                    Button { page = min(pageCount - 1, page + 1) } label: { Image(systemName: "chevron.right").glassArrowTarget() }
+                        .buttonStyle(NotchPressFeedback())
                         .disabled(page >= pageCount - 1).accessibilityLabel("Next quick launch page")
                 }
                 .buttonStyle(.plain)
@@ -535,7 +537,7 @@ private struct DockQuickLaunchWheel: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.snappy(duration: 0.22), value: page)
+        .animation(NotchscapeMotion.selection, value: page)
         .respectsNotchscapeMotionPreference()
         .onChange(of: pageCount) { _, count in
             page = min(page, count - 1)

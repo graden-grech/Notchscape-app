@@ -10,12 +10,28 @@ import SwiftUI
 import Defaults
 import Sparkle
 
+enum NotchSettingsPanel: String, Identifiable {
+    case tools = "Tools"
+    case workspace = "Workspace Tools"
+    case wallpapers = "Wallpaper Library"
+    case usage = "AI Usage"
+    case home = "Home Dashboard"
+    case windows = "Windows & Workspaces"
+    case capture = "Capture Studio"
+    case tour = "Settings Tour"
+    case shelf = "Shelf"
+    case commands = "Commands"
+    case display = "Display Compatibility"
+    var id: Self { self }
+}
+
 /// Retains navigation requests before the first hosting view has mounted.
 /// Sending only a notification can lose the first request at cold launch.
 @MainActor
 final class NotchSettingsNavigation: ObservableObject {
     static let shared = NotchSettingsNavigation()
     @Published private(set) var selection = "General"
+    @Published var panel: NotchSettingsPanel?
     private init() {}
     func select(_ section: String) {
         guard NotchSettingsDestination.all.contains(where: { $0.id == section }),
@@ -29,6 +45,30 @@ class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
     private var updaterController: SPUStandardUpdaterController?
     private var windowChromeConfigured = false
+
+    func showPanel(_ panel: NotchSettingsPanel) {
+        let navigation = NotchSettingsNavigation.shared
+        if window?.isVisible != true { showWindow() }
+        else {
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+        }
+        window?.sharingType = .none
+        navigation.panel = panel
+    }
+
+    func isPanelVisible(_ panel: NotchSettingsPanel) -> Bool {
+        window?.isVisible == true && NotchSettingsNavigation.shared.panel == panel
+    }
+
+    func restorePanelSharing() {
+        if NotchSettingsNavigation.shared.panel == nil { window?.sharingType = .readOnly }
+    }
+
+    func dismissPanel(_ panel: NotchSettingsPanel) {
+        let navigation = NotchSettingsNavigation.shared
+        if navigation.panel == panel { navigation.panel = nil }
+    }
     
     private init() {
         let window = NSWindow(
@@ -111,12 +151,15 @@ class SettingsWindowController: NSWindowController {
     }
     
     func showWindow(section: String? = nil) {
-        NotchSettingsNavigation.shared.select(section ?? "General")
+        NotchSettingsNavigation.shared.panel = nil
+        let opensWeatherSheet = section == "Weather" || section == "DesktopWeather"
+        NotchSettingsNavigation.shared.select(opensWeatherSheet ? "Appearance" : section ?? "General")
         // If window is already visible, bring it to front properly
         if window?.isVisible == true {
             NSApp.activate(ignoringOtherApps: true)
             window?.orderFrontRegardless()
             window?.makeKeyAndOrderFront(nil)
+            if opensWeatherSheet { requestWeatherSettingsPresentation(section: section ?? "Weather") }
             return
         }
         
@@ -130,10 +173,16 @@ class SettingsWindowController: NSWindowController {
         // Force window to front after activation
         DispatchQueue.main.async { [weak self] in
             self?.window?.makeKeyAndOrderFront(nil)
+            if opensWeatherSheet { self?.requestWeatherSettingsPresentation(section: section ?? "Weather") }
         }
+    }
+
+    private func requestWeatherSettingsPresentation(section: String) {
+        NotificationCenter.default.post(name: .notchSettingsSectionRequested, object: section)
     }
     
     override func close() {
+        NotchSettingsNavigation.shared.panel = nil
         super.close()
         relinquishFocus()
     }
@@ -151,6 +200,7 @@ extension Notification.Name {
 
 extension SettingsWindowController: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
+        NotchSettingsNavigation.shared.panel = nil
         relinquishFocus()
     }
     

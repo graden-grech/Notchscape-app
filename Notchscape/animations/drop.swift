@@ -9,21 +9,18 @@ import Foundation
 import SwiftUI
 
 
-public class NotchscapeAnimations {
-    @Published var notchStyle: Style = .notch
-    
-    init() {
-        self.notchStyle = .notch
+/// Shared springs for interaction feedback, navigation and panel movement.
+enum NotchscapeMotion {
+    static var feedback: Animation { .snappy(duration: 0.17, extraBounce: 0) }
+    static var selection: Animation { .smooth(duration: 0.23) }
+    static var navigation: Animation { .smooth(duration: 0.27) }
+    static var activity: Animation { .smooth(duration: 0.28) }
+
+    static func surface(open: Bool) -> Animation {
+        .smooth(duration: open ? 0.34 : 0.28)
     }
-    
-    var animation: Animation {
-        if #available(macOS 14.0, *), notchStyle == .notch {
-            Animation.spring(.bouncy(duration: 0.4))
-        } else {
-            Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.7)
-        }
+
+    static var pointerTracking: Animation {
+        .interactiveSpring(response: 0.16, dampingFraction: 0.92, blendDuration: 0.08)
     }
-    
-    // TODO: Move all animations to this file
-    
 }

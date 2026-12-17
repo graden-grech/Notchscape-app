@@ -23,7 +23,7 @@ struct DockReplacementView: View {
         // High damping keeps the Dock responsive without the icons bouncing
         // through their neighbors; Reduce Motion and low-impact modes opt out.
         allowsMagnification
-            ? .interactiveSpring(response: 0.16, dampingFraction: 0.92, blendDuration: 0.08)
+            ? NotchscapeMotion.pointerTracking
             : nil
     }
 
@@ -339,7 +339,7 @@ private struct DockReplacementPresentation: View, Animatable {
             Button("Turn Off Dock Bar") { controller.disable() }
         } label: {
             Label("Add to Dock", systemImage: "plus").labelStyle(.iconOnly).font(.system(size: 15, weight: .medium))
-                .frame(width: 26, height: 26).contentShape(Circle())
+                .glassMenuLabel().compactMenuHitTarget()
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
         .help(controller.errorMessage ?? "Add a widget or app").accessibilityLabel("Add to Dock")
@@ -355,7 +355,7 @@ private struct DockReplacementPresentation: View, Animatable {
             Button("Add App…") { controller.addApp() }.disabled(!controller.canAddApp)
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
-                .frame(width: 26, height: 26)
+                .glassMenuLabel().compactMenuHitTarget()
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
         .help("\(layout.hiddenAppCount) more apps").accessibilityLabel("More apps")
@@ -365,8 +365,8 @@ private struct DockReplacementPresentation: View, Animatable {
         Button { controller.setPage((layout.page + 1) % max(1, layout.pageCount)) } label: {
             VStack(spacing: 3) {
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
-                Text("\(layout.page + 1)/\(layout.pageCount)").font(.system(size: 9, weight: .medium)).monospacedDigit()
-            }.frame(width: 30, height: 42).contentShape(Capsule())
+                Text("\(layout.page + 1)/\(layout.pageCount)").font(.system(size: 10, weight: .medium)).monospacedDigit()
+            }.compactMenuHitTarget(height: 42)
         }
         .buttonStyle(.plain)
         .help("Next widget page")
@@ -393,7 +393,7 @@ private struct DockReplacementPresentation: View, Animatable {
             }
         } label: {
             Label("More widgets", systemImage: "square.stack.3d.up").labelStyle(.iconOnly)
-                .font(.system(size: 14, weight: .medium)).frame(width: 30, height: 42)
+                .font(.system(size: 14, weight: .medium)).glassMenuLabel().compactMenuHitTarget(height: 42)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
         .accessibilityLabel("More widgets")
@@ -421,7 +421,7 @@ private struct DockReplacementCompactFace: View {
                 }
             case .upNext:
                 VStack(alignment: .leading, spacing: 3) {
-                    Label("Up Next", systemImage: "calendar").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                    Label("Up Next", systemImage: "calendar").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                     Text(snapshot.primary).font(.system(size: 12, weight: .medium)).lineLimit(1)
                     Text(snapshot.secondary).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -448,7 +448,7 @@ private struct DockReplacementCompactFace: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             case .calculator:
                 VStack(alignment: .trailing, spacing: 3) {
-                    Label("Calculator", systemImage: "equal").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary)
+                    Label("Calculator", systemImage: "equal").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                     Text(snapshot.primary).font(.system(size: 21, weight: .medium, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 }.frame(maxWidth: .infinity, alignment: .trailing)
             case .weather:
@@ -465,7 +465,7 @@ private struct DockReplacementCompactFace: View {
                 VStack(spacing: 5) {
                     ForEach(snapshot.metrics.prefix(2)) { metric in
                         HStack(spacing: 5) {
-                            Text(metric.title).font(.system(size: 9, weight: .medium))
+                            Text(metric.title).font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(.secondary).lineLimit(1).frame(width: 42, alignment: .leading)
                             if let fraction = metric.fraction {
                                 GeometryReader { geometry in

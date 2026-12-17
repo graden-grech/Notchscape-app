@@ -78,7 +78,7 @@ jobs:
           Notchscape/models/DesktopSnowPolicy.swift tests/DesktopSnowPolicyTests.swift \
           -o "$RUNNER_TEMP/desktop-snow-policy-tests"
         "$RUNNER_TEMP/desktop-snow-policy-tests"
-        python3 -m unittest discover -s tests -p 'test_*_signing.py' -v
+        PYTHONPATH=.github/scripts python3 -m unittest discover -s tests -p 'test_*_signing.py' -v
     - name: Check local tools privacy and usage policies
       run: |
         set -euo pipefail

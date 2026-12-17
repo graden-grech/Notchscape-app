@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// A separate, disposable preview. It never changes the user's display style or
+/// A disposable preview inside Settings. It never changes the user's display style or
 /// stores a simulated camera profile as real hardware geometry.
 @MainActor
-final class DisplayCompatibilityWindowController: NSWindowController, NSWindowDelegate, ObservableObject {
+final class DisplayCompatibilityWindowController: ObservableObject {
     static let shared = DisplayCompatibilityWindowController()
 
     @Published var preset: DisplayPreviewPreset = .floatingCamera
@@ -21,42 +21,24 @@ final class DisplayCompatibilityWindowController: NSWindowController, NSWindowDe
         self.toggleSampleHome()
     }
 
-    private init() { super.init(window: nil) }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    private init() {}
+
+    var window: NSWindow? { measuredWindow }
 
     func show() {
-        if let window, window.isVisible {
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
-            return
-        }
+        guard WorkspaceAccess.unlocked else { return }
+        reset()
+        SettingsWindowController.shared.showPanel(.display)
+    }
+
+    func close() { SettingsWindowController.shared.dismissPanel(.display) }
+
+    func reset() {
         interceptor.stop()
         isExpanded = false
         targetReady = false
         routedClicks = 0
         ordinaryClicks = 0
-        let preview = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 720, height: 690),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        preview.title = "Notchscape Display Compatibility"
-        preview.identifier = NSUserInterfaceItemIdentifier("NotchscapeDisplayCompatibilityWindow")
-        preview.isReleasedWhenClosed = false
-        preview.isRestorable = false
-        preview.delegate = self
-        let host = NSHostingView(rootView: DisplayCompatibilityView(controller: self, interceptor: interceptor)
-            .frame(width: 720, height: 690))
-        host.sizingOptions = []
-        preview.contentView = host
-        preview.setContentSize(NSSize(width: 720, height: 690))
-        window = preview
-        preview.center()
-        NSApp.activate(ignoringOtherApps: true)
-        preview.makeKeyAndOrderFront(nil)
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        interceptor.stop()
-        targetReady = false
         measuredWindow = nil
     }
 
@@ -67,7 +49,7 @@ final class DisplayCompatibilityWindowController: NSWindowController, NSWindowDe
     }
 
     func measureTarget(_ view: NSView) {
-        guard let viewWindow = view.window, viewWindow === window,
+        guard SettingsWindowController.shared.isPanelVisible(.display), let viewWindow = view.window,
               let content = viewWindow.contentView else { return }
         let rect = view.convert(view.bounds, to: content)
         guard rect.width > 20, rect.height > 10 else { return }
@@ -82,7 +64,7 @@ final class DisplayCompatibilityWindowController: NSWindowController, NSWindowDe
 
     func setClickTestEnabled(_ enabled: Bool) {
         guard enabled else { interceptor.stop(); return }
-        guard let measuredWindow, measuredWindow === window,
+        guard SettingsWindowController.shared.isPanelVisible(.display), let measuredWindow,
               let screen = measuredWindow.screen,
               let snapshot = NSScreenDisplayGeometryAdapter.snapshot(for: screen),
               targetReady else { return }
@@ -108,7 +90,7 @@ final class DisplayCompatibilityWindowController: NSWindowController, NSWindowDe
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || AppPerformanceManager.shared.suppressAnimations {
             isExpanded.toggle()
         } else {
-            withAnimation(.smooth(duration: 0.25)) { isExpanded.toggle() }
+            withAnimation(AppPerformanceManager.shared.suppressAnimations ? nil : NotchscapeMotion.surface(open: !isExpanded)) { isExpanded.toggle() }
         }
     }
 
@@ -134,7 +116,7 @@ enum DisplayPreviewPreset: String, CaseIterable, Identifiable {
     }
 }
 
-private struct DisplayCompatibilityView: View {
+struct DisplayCompatibilityView: View {
     @ObservedObject var controller: DisplayCompatibilityWindowController
     @ObservedObject var interceptor: IslandClickInterceptor
     @State private var showGeometry = false
@@ -147,10 +129,7 @@ private struct DisplayCompatibilityView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Picker("Sample display", selection: $controller.preset) {
-                ForEach(DisplayPreviewPreset.allCases) { preset in Text(preset.title).tag(preset) }
-            }
-            .pickerStyle(.segmented)
+            GlassSegments(title: "Sample display", selection: $controller.preset, options: DisplayPreviewPreset.allCases) { $0.title }
             .onChange(of: controller.preset) { controller.changePreset() }
 
             sampleDisplay

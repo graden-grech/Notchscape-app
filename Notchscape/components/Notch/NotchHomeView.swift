@@ -123,6 +123,7 @@ struct MusicPlayerView: View {
             AlbumArtView(vm: vm, albumArtNamespace: albumArtNamespace).padding(.all, 5)
             MusicControlsView()
         }
+        .padding(.trailing, 10)
     }
 }
 
@@ -261,9 +262,7 @@ struct MusicControlsView: View {
                 $musicManager.artistName,
                 font: .headline,
                 nsFont: .headline,
-                textColor: Defaults[.playerColorTinting]
-                    ? Color(nsColor: musicManager.avgColor)
-                        .ensureMinimumBrightness(factor: 0.6) : .gray,
+                textColor: .white.opacity(0.88),
                 frameWidth: width
             )
             .fontWeight(.medium)
@@ -291,7 +290,7 @@ struct MusicControlsView: View {
                         .constant(line),
                         font: .subheadline,
                         nsFont: .subheadline,
-                        textColor: musicManager.isFetchingLyrics ? .gray.opacity(0.7) : .gray,
+                        textColor: .white.opacity(musicManager.isFetchingLyrics ? 0.78 : 0.88),
                         frameWidth: width
                     )
                     .font(isPersian ? .custom("Vazirmatn-Regular", size: NSFont.preferredFont(forTextStyle: .subheadline).pointSize) : .subheadline)
@@ -459,7 +458,7 @@ struct VolumeControlView: View {
         HStack(spacing: 4) {
             Button(action: {
                 if musicManager.volumeControlSupported {
-                    withAnimation(.easeInOut(duration: 0.12)) {
+                    withAnimation(NotchscapeMotion.feedback) {
                         showVolumeSlider.toggle()
                     }
                 }
@@ -467,10 +466,10 @@ struct VolumeControlView: View {
                 Image(systemName: volumeIcon)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(musicManager.volumeControlSupported ? .white : .gray)
+                    .compactMenuHitTarget()
             }
             .buttonStyle(PlainButtonStyle())
             .disabled(!musicManager.volumeControlSupported)
-            .frame(width: 24)
             .help("Volume controls")
             .accessibilityLabel("Volume controls")
 
@@ -506,7 +505,7 @@ struct VolumeControlView: View {
         }
         .onReceive(musicManager.$volumeControlSupported) { supported in
             if !supported {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(NotchscapeMotion.selection) {
                     showVolumeSlider = false
                 }
             }
@@ -571,7 +570,7 @@ struct NotchHomeView: View {
         .transition(.opacity)
         .contextMenu {
             Button(vm.isEditingHomeLayout ? "Done Editing Home" : "Edit Home…", systemImage: "square.grid.2x2") {
-                withAnimation(.smooth(duration: 0.2)) {
+                withAnimation(NotchscapeMotion.selection) {
                     vm.isEditingHomeLayout.toggle()
                     widgetOrder = HomeLayoutPolicy.normalized(widgetOrder, legacyWeatherPosition: weatherTilePosition.rawValue)
                 }
@@ -666,8 +665,8 @@ struct NotchHomeView: View {
                 CameraPreviewView(webcamManager: webcamManager)
                     .scaledToFit()
                     .opacity(vm.notchState == .closed ? 0 : 1)
-                    .blur(radius: vm.notchState == .closed ? 20 : 0)
-                    .animation(.interactiveSpring(response: 0.32, dampingFraction: 0.76, blendDuration: 0), value: shouldShowCamera)
+                    .transition(.opacity)
+                    .animation(NotchscapeMotion.navigation, value: shouldShowCamera)
             }
 
 
@@ -681,9 +680,8 @@ struct NotchHomeView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.smooth(duration: 0.22), value: widgetOrder)
-        .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .top)), removal: .opacity))
-        .blur(radius: vm.notchState == .closed ? 30 : 0)
+        .animation(NotchscapeMotion.selection, value: widgetOrder)
+        .transition(.opacity)
     }
 
     @ViewBuilder private func homeWidget(_ widget: HomeWidget) -> some View {
@@ -717,7 +715,7 @@ struct HomeTileReorderDelegate: DropDelegate {
     func validateDrop(info: DropInfo) -> Bool { dragged != nil && info.hasItemsConforming(to: [.notchHomeWidget]) }
     func dropEntered(info: DropInfo) {
         guard let dragged else { return }
-        withAnimation(.smooth(duration: 0.2)) { order = HomeLayoutPolicy.reordered(dragged, over: target, in: order) }
+        order = HomeLayoutPolicy.reordered(dragged, over: target, in: order)
     }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
     func performDrop(info: DropInfo) -> Bool { dragged = nil; return true }
@@ -808,6 +806,7 @@ struct MusicSliderView: View {
                             : Defaults[.sliderColor] == SliderColorEnum.accent ? .effectiveAccent : .white,
                         dragging: $dragging,
                         lastDragged: $lastDragged,
+                        usesScrubLens: true,
                         onValueChange: onValueChange
                     )
                 }
@@ -924,7 +923,7 @@ struct LightsaberSlider: View {
                         lastDragged = Date()
                         onValueChange(value)
                     })
-                .animation(performance.suppressAnimations ? nil : .easeOut(duration: 0.16), value: dragging)
+                .animation(performance.suppressAnimations ? nil : NotchscapeMotion.feedback, value: dragging)
         }
         .focusable(duration > 0)
         .onMoveCommand { direction in
@@ -951,11 +950,16 @@ struct CustomSlider: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var hovering = false
+    @FocusState private var isFocused: Bool
+    @GestureState private var trackingPointer = false
     @Binding var value: Double
     var range: ClosedRange<Double>
     var color: Color = .white
     @Binding var dragging: Bool
     @Binding var lastDragged: Date
+    var usesScrubLens = false
+    var showsRestingThumb = false
+    var step: Double? = nil
     var onValueChange: ((Double) -> Void)?
     var onDragChange: ((Double) -> Void)?
 
@@ -967,9 +971,11 @@ struct CustomSlider: View {
                 ? min(max((value - range.lowerBound) / rangeSpan, 0), 1) : 0
             let filledTrackWidth = CGFloat(progress) * width
             let trackHeight: CGFloat = dragging ? 6 : 4
-            let showThumb = dragging || hovering
+            let showThumb = dragging || (hovering && !usesScrubLens)
             let needsOpaqueTrack = reduceTransparency || performance.reduceTransparency || contrast == .increased
-            let thumbWidth: CGFloat = 16
+            let thumbWidth: CGFloat = min(usesScrubLens ? 22 : 16, width)
+            let restingThumbWidth: CGFloat = min(12, width)
+            let showsKeyboardFocus = isFocused && !hovering && !dragging
 
             ZStack(alignment: .leading) {
                 Capsule()
@@ -978,11 +984,26 @@ struct CustomSlider: View {
                 Capsule()
                     .fill(color)
                     .frame(width: max(0, filledTrackWidth), height: trackHeight)
+                if (showsRestingThumb || showsKeyboardFocus) && !showThumb {
+                    Circle()
+                        .fill(Color(nsColor: .labelColor))
+                        .frame(width: restingThumbWidth, height: restingThumbWidth)
+                        .overlay {
+                            if showsKeyboardFocus {
+                                Circle()
+                                    .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+                            }
+                        }
+                        .offset(x: min(max(filledTrackWidth - restingThumbWidth / 2, 0), width - restingThumbWidth))
+                        .allowsHitTesting(false)
+                }
                 if showThumb && rangeSpan.isFinite && rangeSpan > 0 {
                     Color.clear
-                        .frame(width: thumbWidth, height: 12)
-                        .liquidGlassCapsule(tint: .white, interactive: false, tintStrength: 0.5)
+                        .frame(width: thumbWidth, height: usesScrubLens ? 14 : 12)
+                        .liquidGlassCapsule(tint: .white, interactive: false,
+                                            overArtwork: usesScrubLens, tintStrength: usesScrubLens ? 0.17 : 0.5)
                         .environment(\.colorScheme, .dark)
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
                         .offset(x: min(max(filledTrackWidth - thumbWidth / 2, 0), max(0, width - thumbWidth)))
                         .allowsHitTesting(false)
                 }
@@ -992,21 +1013,28 @@ struct CustomSlider: View {
             .onHover { hovering = $0 }
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($trackingPointer) { _, tracking, _ in tracking = true }
                     .onChanged { gesture in
                         guard width.isFinite, width > 0, rangeSpan.isFinite, rangeSpan > 0 else { return }
                         dragging = true
                         let newValue = range.lowerBound + Double(gesture.location.x / width) * rangeSpan
-                        value = min(max(newValue, range.lowerBound), range.upperBound)
+                        value = boundedValue(newValue)
                         onDragChange?(value)
                     }
                     .onEnded { _ in
+                        guard dragging else { return }
                         onValueChange?(value)
                         dragging = false
                         lastDragged = Date()
                     }
             )
-            .animation(reduceMotion || performance.suppressAnimations ? nil : .easeOut(duration: 0.12), value: showThumb)
+            .onChange(of: trackingPointer) { _, tracking in
+                if !tracking { dragging = false }
+            }
+            .animation(reduceMotion || performance.suppressAnimations ? nil : NotchscapeMotion.feedback, value: showThumb)
             .focusable(rangeSpan.isFinite && rangeSpan > 0)
+            .focused($isFocused)
+            .focusEffectDisabled()
             .onMoveCommand { direction in
                 switch direction {
                 case .left, .down: adjust(incrementing: false)
@@ -1028,10 +1056,19 @@ struct CustomSlider: View {
     private func adjust(incrementing: Bool) {
         let span = range.upperBound - range.lowerBound
         guard span.isFinite, span > 0 else { return }
-        let step = span <= 1 ? 0.05 : 5.0
+        let increment = step ?? (showsRestingThumb ? span / 20 : (span <= 1 ? 0.05 : 5.0))
         let current = value.isFinite ? value : range.lowerBound
-        value = min(range.upperBound, max(range.lowerBound, current + (incrementing ? step : -step)))
+        value = boundedValue(current + (incrementing ? increment : -increment))
         lastDragged = Date()
         onValueChange?(value)
+    }
+
+    private func boundedValue(_ proposed: Double) -> Double {
+        guard let step, step.isFinite, step > 0,
+              proposed > range.lowerBound, proposed < range.upperBound else {
+            return min(range.upperBound, max(range.lowerBound, proposed))
+        }
+        let tick = ((proposed - range.lowerBound) / step).rounded()
+        return min(range.upperBound, max(range.lowerBound, range.lowerBound + tick * step))
     }
 }

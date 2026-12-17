@@ -1,6 +1,10 @@
 import Foundation
 
 enum ExternalMenuBarRevealPolicy {
+    static let transitionDuration = 0.34
+    // One curve for AppKit's window move and SwiftUI's outline.
+    static let transitionControlPoints = (x1: 0.22, y1: 0.76, x2: 0.28, y2: 1.0)
+
     static func canReveal(enabled: Bool, external: Bool, hasPhysicalNotch: Bool) -> Bool {
         enabled && external && !hasPhysicalNotch
     }

@@ -4,32 +4,16 @@ import KeyboardShortcuts
 import SwiftUI
 
 @MainActor
-final class NotchToolsWindowController: NSWindowController {
+final class NotchToolsWindowController {
     static let shared = NotchToolsWindowController()
-    private init() {
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 700, height: 470),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Tools"; window.isReleasedWhenClosed = false
-        window.toolbarStyle = .unified
-        window.titlebarSeparatorStyle = .none
-        window.titlebarAppearsTransparent = true
-        window.toolbar = NSToolbar(identifier: "NotchToolsToolbar")
-        window.contentView = NSHostingView(rootView: ProductivityHubView(expanded: true)
-            .padding(16).background(LiquidGlassSettingsBackground()))
-        window.minSize = .init(width: 540, height: 360)
-        window.sharingType = .none
-        window.setFrameAutosaveName("NotchPrivateTools")
-        super.init(window: window)
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     func show(_ tool: NotchTool = .clipboard) {
-        guard WorkspaceModeManager.shared.active?.hidesPrivateContent != true,
-              let session = CGSessionCopyCurrentDictionary() as? [String: Any],
-              session["CGSSessionScreenIsLocked"] as? Bool != true else { return }
+        guard WorkspaceAccess.privateToolsAllowed else { return }
         LocalToolsManager.shared.selectedTool = tool
-        if window?.isVisible != true { window?.center() }
-        showWindow(nil); NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil)
+        SettingsWindowController.shared.showPanel(.tools)
     }
+
+    func close() { SettingsWindowController.shared.dismissPanel(.tools) }
 }
 
 struct ProductivityHubView: View {
@@ -56,9 +40,9 @@ struct ProductivityHubView: View {
     private var hubContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Picker("Tool", selection: $tools.selectedTool) {
-                    ForEach(NotchTool.allCases) { tool in Label(tool.title, systemImage: tool.symbol).tag(tool) }
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 440)
+                GlassSegments(title: "Tool", selection: $tools.selectedTool, options: NotchTool.allCases,
+                              symbol: { $0.symbol }) { $0.title }
+                    .frame(maxWidth: 440)
                 Spacer(minLength: 0)
                 if !expanded {
                     Button { NotchToolsWindowController.shared.show(tools.selectedTool) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
@@ -232,7 +216,10 @@ private struct ClipboardBrowserView: View {
                     if boardID != nil { Button("Remove Board…", role: .destructive) { removingBoard = true } }
                     Divider()
                     Button("Clear Unpinned…", role: .destructive) { clearing = true }.disabled(tools.clipboard.allSatisfy(\.pinned))
-                } label: { Image(systemName: "ellipsis.circle") }.menuIndicator(.hidden).help("Clipboard options").accessibilityLabel("Clipboard options")
+                } label: {
+                    Image(systemName: "ellipsis").glassMenuLabel().compactMenuHitTarget()
+                }
+                .menuIndicator(.hidden).help("Clipboard options").accessibilityLabel("Clipboard options")
             }
             HStack(spacing: 8) {
                 Picker("Board", selection: $boardID) {
@@ -330,7 +317,10 @@ private struct ClipboardBrowserView: View {
                 }.disabled(tools.clipboardBoards.isEmpty && entry.boardID == nil)
                 Divider()
                 Button("Delete Copy", role: .destructive) { tools.remove(entry) }
-            } label: { Image(systemName: "ellipsis") }.menuIndicator(.hidden).help("Copy actions").accessibilityLabel("Copy actions")
+            } label: {
+                Image(systemName: "ellipsis").glassMenuLabel().compactMenuHitTarget()
+            }
+            .menuIndicator(.hidden).help("Copy actions").accessibilityLabel("Copy actions")
         }.padding(8).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 9))
     }
 }

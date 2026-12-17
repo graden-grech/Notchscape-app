@@ -47,7 +47,7 @@ final class MediaToolsManager: NSObject, ObservableObject, SCContentSharingPicke
         panel.begin { [weak self] result in
             guard result == .OK, let url = panel.url else { return }
             Task { @MainActor in
-                guard let self, WorkspaceAccess.privateToolsAllowed, self.requestGeneration == request, CaptureStudioController.shared.window?.isVisible == true else { return }
+                guard let self, WorkspaceAccess.privateToolsAllowed, self.requestGeneration == request, CaptureStudioController.shared.isVisible else { return }
                 guard !self.isBusy, !FileManager.default.fileExists(atPath: url.path) else { self.message = "Choose a new filename; existing files are never overwritten."; return }
                 self.destination = url; self.choosingSource = true; self.message = nil
                 DesktopSnowManager.shared.setCaptureSuppressed(true)
@@ -64,7 +64,7 @@ final class MediaToolsManager: NSObject, ObservableObject, SCContentSharingPicke
     nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
         guard #available(macOS 15.0, *) else { return }
         Task { @MainActor in
-            guard self.choosingSource, WorkspaceAccess.privateToolsAllowed, CaptureStudioController.shared.window?.isVisible == true, self.destination != nil else { self.cancelPicker(); return }
+            guard self.choosingSource, WorkspaceAccess.privateToolsAllowed, CaptureStudioController.shared.isVisible, self.destination != nil else { self.cancelPicker(); return }
             self.choosingSource = false
             do {
                 let config = SCStreamConfiguration()

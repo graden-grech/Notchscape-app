@@ -634,12 +634,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         model.menuBarTransitionDestination = slide ? origin : nil
-        model.menuBarTransitionUntil = slide ? ProcessInfo.processInfo.systemUptime + 0.3 : 0
+        let duration = ExternalMenuBarRevealPolicy.transitionDuration
+        model.menuBarTransitionUntil = slide ? ProcessInfo.processInfo.systemUptime + duration + 0.05 : 0
         if slide {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.25
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                window.animator().setFrame(NSRect(origin: origin, size: window.frame.size), display: true)
+                let curve = ExternalMenuBarRevealPolicy.transitionControlPoints
+                context.duration = duration
+                context.timingFunction = CAMediaTimingFunction(controlPoints: Float(curve.x1), Float(curve.y1),
+                                                               Float(curve.x2), Float(curve.y2))
+                // The window only moves. Keep the backing surface at its native size.
+                window.animator().setFrame(NSRect(origin: origin, size: window.frame.size), display: false)
             } completionHandler: { [weak self] in
                 MainActor.assumeIsolated { self?.updateNotchPointerLevels() }
             }

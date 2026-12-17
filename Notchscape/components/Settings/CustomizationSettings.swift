@@ -100,13 +100,17 @@ struct ExpandedMenuThemeBackground: View {
     let isExpanded: Bool
     let isHome: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @ObservedObject private var performance = AppPerformanceManager.shared
 
     private var scrim: ThemeChromePolicy.SceneScrim {
-        ThemeChromePolicy.sceneScrim(isHome: isHome, reduceTransparency: performance.reduceTransparency)
+        ThemeChromePolicy.sceneScrim(isHome: isHome,
+                                    reduceTransparency: reduceTransparency || performance.reduceTransparency,
+                                    increasedContrast: contrast == .increased)
     }
     private var transitionAnimation: Animation? {
-        performance.suppressAnimations || reduceMotion ? nil : .easeOut(duration: 0.24)
+        performance.suppressAnimations || reduceMotion ? nil : NotchscapeMotion.navigation
     }
 
     var body: some View {
@@ -171,13 +175,12 @@ struct HomeTileAppearanceSettings: View {
     }
 
     var body: some View {
-        Picker("Tile style", selection: $style) {
-            ForEach(HomeTileStyle.allCases) { Text($0.title).tag($0) }
+        LabeledContent("Tile style") {
+            GlassSegments(title: "Tile style", selection: $style, options: HomeTileStyle.allCases) { $0.title }
         }
-        .pickerStyle(.segmented)
 
         HStack(spacing: 12) {
-            Slider(value: transparencySelection, in: 0...1) { Text("Glass transparency") }
+            GlassSettingsSlider(value: transparencySelection, in: 0...1) { Text("Glass transparency") }
                 .accessibilityValue("\(Int(displayedTransparency * 100)) percent")
             Text(displayedTransparency.formatted(.percent.precision(.fractionLength(0))))
                 .monospacedDigit().foregroundStyle(.secondary)
@@ -188,7 +191,7 @@ struct HomeTileAppearanceSettings: View {
         Text(transparencyUnavailable
              ? "Your Mac’s accessibility settings keep glass surfaces opaque. Your transparency choice is saved."
              : style == .original
-                ? "Adjust the tab switcher’s glass. Original tiles keep their own backgrounds."
+                ? "Adjust the tab switcher’s glass. The System theme keeps its classic tile boxes."
                 : "Adjust the tab switcher’s glass and tile backgrounds for Music, Calendar and Quick Actions. Text stays visible, and Weather keeps its sky.")
             .font(.caption).foregroundStyle(.secondary)
     }
@@ -224,14 +227,16 @@ struct HomeLayoutSettings: View {
                 .toggleStyle(CompactSwitchToggleStyle())
                 Spacer()
                 Button { order = HomeLayoutPolicy.moved(widget, by: -1, in: widgets) } label: {
-                    Image(systemName: "chevron.up")
+                    Image(systemName: "chevron.up").glassArrowTarget()
                 }
+                .buttonStyle(NotchPressFeedback())
                 .disabled(index == 0)
                 .help("Move \(widget.title) earlier")
                 .accessibilityLabel("Move \(widget.title) earlier")
                 Button { order = HomeLayoutPolicy.moved(widget, by: 1, in: widgets) } label: {
-                    Image(systemName: "chevron.down")
+                    Image(systemName: "chevron.down").glassArrowTarget()
                 }
+                .buttonStyle(NotchPressFeedback())
                 .disabled(index == widgets.count - 1)
                 .help("Move \(widget.title) later")
                 .accessibilityLabel("Move \(widget.title) later")
@@ -380,10 +385,9 @@ struct WhiteHouseThemeSettingsView: View {
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .accessibilityElement(children: .combine)
-                    Picker("Photo & accent style", selection: style) {
-                        ForEach(WhiteHouseStyle.allCases) { Text($0.title).tag($0) }
+                    LabeledContent("Photo & accent style") {
+                        GlassSegments(title: "Photo & accent style", selection: style, options: WhiteHouseStyle.allCases) { $0.title }
                     }
-                    .pickerStyle(.segmented)
                     .accessibilityHint("Changes the photo décor and theme accent. Keeps your selected room and Christmas setting.")
                     Toggle("Christmas decorations", isOn: christmas)
                         .accessibilityHint("Adds festive trees and lights, plus snow outside. Keeps your room and color style.")
@@ -510,10 +514,9 @@ struct StarWarsThemeSettingsView: View {
                     }
                     .frame(height: 120).clipShape(RoundedRectangle(cornerRadius: 14))
                     .accessibilityElement(children: .combine)
-                    Picker("Theme style", selection: $category) {
-                        ForEach(StarWarsThemeCategory.allCases) { Text($0.title).tag($0) }
+                    LabeledContent("Theme style") {
+                        GlassSegments(title: "Theme style", selection: $category, options: StarWarsThemeCategory.allCases) { $0.title }
                     }
-                    .pickerStyle(.segmented)
                     .onChange(of: category) { _, selection in
                         switch selection {
                         case .jedi: apply(.jedi)
@@ -551,14 +554,10 @@ struct StarWarsThemeSettingsView: View {
 
                 if variant.supportsCharacterArtwork {
                     Section {
-                        Picker("Right-side artwork", selection: $vaderArtwork) {
-                            ForEach(StarWarsCharacterArtwork.allCases) { artwork in
-                                Text(artwork == .character ? "Darth Vader" : artwork.title)
-                                    .disabled(artwork == .character && !characterSceneAvailable)
-                                    .tag(artwork)
-                            }
+                        LabeledContent("Right-side artwork") {
+                            GlassSegments(title: "Right-side artwork", selection: $vaderArtwork, options: StarWarsCharacterArtwork.allCases,
+                                          isOptionEnabled: { $0 != .character || characterSceneAvailable }) { $0 == .character ? "Darth Vader" : $0.title }
                         }
-                        .pickerStyle(.segmented)
                         .help("Choose the lightsaber or Darth Vader himself on the right side of Home.")
                     } header: { Text("Darth Vader artwork") } footer: {
                         Text("Keep the original lightsaber scenery, or show Vader inside the same volcanic scene beside the calendar. This choice is saved for Vader only and does not change the lightsaber music bar.")
@@ -674,10 +673,9 @@ struct CityscapeThemeSettingsView: View {
                 }
 
                 Section {
-                    Picker("Collection", selection: $gallery.collection) {
-                        ForEach(CityscapeCollection.allCases) { Text($0.title).tag($0) }
+                    LabeledContent("Collection") {
+                        GlassSegments(title: "Collection", selection: $gallery.collection, options: CityscapeCollection.allCases) { $0.title }
                     }
-                    .pickerStyle(.segmented)
                     TextField(gallery.collection == .cities ? "Search cities" : "Search landmarks", text: $gallery.query)
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel("Search cities and landmarks")
@@ -777,9 +775,11 @@ struct QuickActionsSettings: View {
             HStack(spacing: 8) {
                 Label(action.name, systemImage: action.symbol).lineLimit(1)
                 Spacer(minLength: 5)
-                Button { move(index, by: -1) } label: { Image(systemName: "chevron.up") }
+                Button { move(index, by: -1) } label: { Image(systemName: "chevron.up").glassArrowTarget() }
+                    .buttonStyle(NotchPressFeedback())
                     .disabled(index == 0).accessibilityLabel("Move \(action.name) earlier")
-                Button { move(index, by: 1) } label: { Image(systemName: "chevron.down") }
+                Button { move(index, by: 1) } label: { Image(systemName: "chevron.down").glassArrowTarget() }
+                    .buttonStyle(NotchPressFeedback())
                     .disabled(index == actions.count - 1).accessibilityLabel("Move \(action.name) later")
                 Button { actions.removeAll { $0.id == action.id } } label: { Image(systemName: "minus.circle") }
                     .accessibilityLabel("Remove \(action.name) from Quick Actions")
@@ -834,7 +834,7 @@ struct QuickActionsHomeTile: View {
                             } else {
                                 Image(systemName: action.symbol).frame(height: 18)
                             }
-                            Text(action.name).font(.system(size: 9, weight: .medium)).lineLimit(1)
+                            Text(action.name).font(.system(size: 10, weight: .medium)).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 4)
                     }

@@ -48,14 +48,16 @@ struct SBPresentationSettings: View {
                     Text("30 fps").tag(30)
                     Text("60 fps").tag(60)
                 }
-                Slider(value: $quality, in: 0.4...0.85, step: 0.05) { Text("Video quality") }
+                GlassSettingsSlider(value: $quality, in: 0.4...0.85, step: 0.05) { Text("Video quality") }
                 Toggle("Allow Windows mouse and keyboard input", isOn: $allowInput)
                 Button(mode == .handoff ? "Share Window" : "Extend to Monitor") { beginSharing() }
+                    .notchGlassButton(prominent: true)
                     .disabled(presentation.busy || (mode == .handoff ? window == nil : monitor.isEmpty))
                 if mode == .handoff, let window {
                     Button("Arm Window Drag") {
                         presentation.armWindow(window, fps: refreshRate, quality: quality, allowInput: allowInput)
                     }
+                    .notchGlassButton()
                     .disabled(presentation.busy)
                 }
                 Text("Windows must accept the share. Stop sharing here or close the viewer on Windows.")

@@ -133,19 +133,17 @@ struct DraggableProgressBar: View {
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { gesture in
-                            withAnimation(.smooth(duration: 0.3)) {
-                                isDragging = true
-                                updateValue(gesture: gesture, in: geo)
-                            }
+                            isDragging = true
+                            updateValue(gesture: gesture, in: geo)
                         }
                         .onEnded { _ in
-                            withAnimation(.smooth(duration: 0.3)) {
-                                isDragging = false
-                            }
+                            isDragging = false
                         }
                 )
             }
             .frame(height: Defaults[.inlineHUD] ? isDragging ? 8 : 5 : isDragging ? 9 : 6)
+            .animation(NotchscapeMotion.feedback, value: isDragging)
+            .respectsNotchscapeMotionPreference()
         }
     }
     

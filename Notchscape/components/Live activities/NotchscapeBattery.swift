@@ -82,7 +82,7 @@ struct ScaleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(performance.suppressAnimations ? 1 : configuration.isPressed ? 0.95 : 1)
-            .animation(performance.suppressAnimations ? nil : .easeInOut(duration: 0.16), value: configuration.isPressed)
+            .animation(performance.suppressAnimations ? nil : NotchscapeMotion.feedback, value: configuration.isPressed)
     }
 }
 

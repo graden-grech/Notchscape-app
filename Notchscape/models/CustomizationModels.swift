@@ -28,9 +28,10 @@ enum ThemeChromePolicy {
 
     /// Home retains its showcase lane. Other tabs place information across the
     /// entire surface, so every part of the same photo needs text contrast.
-    static func sceneScrim(isHome: Bool, reduceTransparency: Bool) -> SceneScrim {
+    static func sceneScrim(isHome: Bool, reduceTransparency: Bool, increasedContrast: Bool = false) -> SceneScrim {
         if reduceTransparency { return .init(leading: 0.94, middle: 0.94, trailing: 0.94) }
-        if isHome { return .init(leading: 0.76, middle: 0.54, trailing: 0.03) }
+        if increasedContrast { return .init(leading: 0.94, middle: 0.91, trailing: 0.84) }
+        if isHome { return .init(leading: 0.79, middle: 0.70, trailing: 0.03) }
         return .init(leading: 0.86, middle: 0.82, trailing: 0.80)
     }
 }
