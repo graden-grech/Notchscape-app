@@ -19,7 +19,6 @@ struct ShelfItemView: View {
     private let onDropTargetChanged: (Bool) -> Void
     @State private var showStack = false
     @State private var cachedPreviewImage: NSImage?
-    @State private var debouncedDropTarget = false
 
     private var isSelected: Bool { viewModel.isSelected }
     private var shouldHideDuringDrag: Bool { selection.isDragging && selection.isSelected(item.id) && false }
@@ -43,7 +42,7 @@ struct ShelfItemView: View {
                 .background(backgroundView)
                 .accessibilityHidden(true)
                 .contentShape(Rectangle())
-                .animation(.easeInOut(duration: 0.1), value: debouncedDropTarget)
+                .animation(.easeInOut(duration: 0.1), value: viewModel.isDropTargeted)
                 .animation(.easeInOut(duration: 0.1), value: isSelected)
 
                 DraggableClickHandler(
@@ -68,11 +67,6 @@ struct ShelfItemView: View {
         }
         .onChange(of: viewModel.isDropTargeted) { _, targeted in
             onDropTargetChanged(targeted)
-            // Debounce drop target state changes
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(50))
-                debouncedDropTarget = targeted
-            }
         }
         .onAppear {
             Task { 
@@ -93,6 +87,7 @@ struct ShelfItemView: View {
             }
         }
         .quickLookPresenter(using: quickLookService)
+        .respectsNotchscapeMotionPreference()
     }
 
     // MARK: - View Components
@@ -129,7 +124,7 @@ struct ShelfItemView: View {
     }
 
     private var backgroundColor: Color {
-        if debouncedDropTarget {
+        if viewModel.isDropTargeted {
             return Color.accentColor.opacity(0.25)
         } else if isSelected {
             return Color.accentColor.opacity(0.15)
@@ -139,7 +134,7 @@ struct ShelfItemView: View {
     }
 
     private var strokeColor: Color {
-        if debouncedDropTarget {
+        if viewModel.isDropTargeted {
             return Color.accentColor.opacity(0.9)
         } else if isSelected {
             return Color.accentColor.opacity(0.8)
@@ -149,7 +144,7 @@ struct ShelfItemView: View {
     }
 
     private var strokeWidth: CGFloat {
-        if debouncedDropTarget {
+        if viewModel.isDropTargeted {
             return 3
         } else if isSelected {
             return 2

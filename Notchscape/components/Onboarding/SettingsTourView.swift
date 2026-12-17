@@ -39,7 +39,6 @@ final class SettingsTourWindowController: NSWindowController {
 /// Shared first-run/replay tour. No feature preference bindings or permission
 /// requests: each optional Open Settings action goes to the real settings page.
 struct SettingsTourView: View {
-    @ObservedObject private var performance = AppPerformanceManager.shared
     @Default(.privacyProtectionEnabled) private var privacyProtectionEnabled
     @State private var progress = SettingsTourProgress()
     let onFinish: () -> Void
@@ -109,7 +108,7 @@ struct SettingsTourView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(.effectiveAccent)
         .controlSize(.regular)
-        .transaction { if performance.suppressAnimations { $0.animation = nil; $0.disablesAnimations = true } }
+        .respectsNotchscapeMotionPreference()
     }
 
     private func topicCard(_ topic: SettingsTourTopic, destination: NotchSettingsDestination) -> some View {

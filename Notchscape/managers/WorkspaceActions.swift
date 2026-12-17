@@ -96,7 +96,13 @@ private struct CommandPaletteView: View {
             List(actions, selection: $selected) { action in
                 Button { CommandPaletteController.shared.close(); WorkspaceActions.run(action.id) } label: { Label(action.title, systemImage: action.symbol).frame(maxWidth: .infinity, alignment: .leading) }
                     .buttonStyle(.plain).tag(action.id).padding(.vertical, 3)
-            }.listStyle(.inset)
+            }
+            .listStyle(.inset)
+            .overlay {
+                if actions.isEmpty && LocalCalculator.result(query) == nil {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
             Text("↑ ↓ to choose · Return to run · Escape to close").font(.caption).foregroundStyle(.secondary).padding(.bottom, 10)
         }
         .onAppear { focused = true; selected = actions.first?.id }

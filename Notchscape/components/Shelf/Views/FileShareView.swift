@@ -101,6 +101,7 @@ struct FileShareView: View {
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: 12))
+        .respectsNotchscapeMotionPreference()
     }
 
     // MARK: - Actions

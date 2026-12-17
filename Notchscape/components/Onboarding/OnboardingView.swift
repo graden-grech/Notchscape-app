@@ -15,7 +15,6 @@ enum OnboardingStep {
 private let calendarService = CalendarService()
 
 struct OnboardingView: View {
-    @ObservedObject private var performance = AppPerformanceManager.shared
     @State var step: OnboardingStep = .welcome
     let onFinish: () -> Void
     let onOpenSettings: () -> Void
@@ -60,7 +59,7 @@ struct OnboardingView: View {
         .tint(.effectiveAccent)
         .toggleStyle(CompactSwitchToggleStyle())
         .controlSize(.regular)
-        .transaction { if performance.suppressAnimations { $0.animation = nil; $0.disablesAnimations = true } }
+        .respectsNotchscapeMotionPreference()
     }
 
     private func finishSetup() {

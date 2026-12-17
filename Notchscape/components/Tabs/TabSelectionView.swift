@@ -38,16 +38,23 @@ struct TabSelectionView: View {
     @Default(.homeTileTransparency) private var transparency
     @GestureState private var dragActive = false
     @State private var dragX: CGFloat?
+    @State private var pillGlide: PillGlide?
+    @State private var settledPillTarget: PillEdges?
     private let trackHeight: CGFloat = 32
     private let trackInset: CGFloat = 2
     private var trackWidth: CGFloat { NotchTabLayoutPolicy.trackWidth(available: availableWidth, count: tabs.count) }
     private var cellWidth: CGFloat { max(0, trackWidth - 2 * trackInset) / CGFloat(tabs.count) }
     private var selectedIndex: Int { tabs.firstIndex(where: { $0.view == coordinator.currentView }) ?? 0 }
-    private var isLifted: Bool { dragX != nil && rendering.allowsDecorativeMotion }
+    private var allowsPillMotion: Bool { !reduceMotion && !performance.suppressAnimations }
+    private var isLifted: Bool { dragX != nil && allowsPillMotion }
     private var glassVisibility: Double { 1 - HomeTileSurfacePolicy.boundedTransparency(transparency) }
     private var bubbleHeight: CGFloat { trackHeight - 2 * trackInset }
-    private var selectionSpring: Animation? {
-        rendering.allowsDecorativeMotion ? .snappy(duration: 0.32, extraBounce: 0.09) : nil
+    private var iconGlide: Animation? {
+        guard dragX == nil, allowsPillMotion else { return nil }
+        return .easeOut(duration: 0.13)
+    }
+    private var liftAnimation: Animation? {
+        allowsPillMotion ? .snappy(duration: 0.32, extraBounce: 0.09) : nil
     }
     private var bubbleCenterX: CGFloat {
         let firstCenter = trackInset + cellWidth / 2
@@ -88,14 +95,7 @@ struct TabSelectionView: View {
                     Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.42 : 0.12), lineWidth: 1)
                 }
                 .allowsHitTesting(false)
-            selectionBubble
-                .frame(width: cellWidth, height: bubbleHeight)
-                .scaleEffect(x: isLifted && cellWidth > 0 ? 1 + 8 / cellWidth : 1,
-                             y: isLifted ? 1 + 8 / bubbleHeight : 1)
-                .offset(y: isLifted ? -2 : 0)
-                .animation(selectionSpring, value: isLifted)
-                .offset(x: bubbleCenterX - cellWidth / 2)
-                .animation(dragX == nil ? selectionSpring : nil, value: bubbleCenterX)
+            selectionIndicator
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             HStack(spacing: 0) {
@@ -107,9 +107,14 @@ struct TabSelectionView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 2, coordinateSpace: .local)
                 .updating($dragActive) { _, active, _ in active = true }
-                .onChanged { value in dragX = value.location.x }
+                .onChanged { value in
+                    let center = trackInset + (CGFloat(selectedIndex) + 0.5) * cellWidth
+                    let grabOffset = value.startLocation.x - center
+                    dragX = abs(grabOffset) <= cellWidth / 2
+                        ? center + value.translation.width : value.location.x
+                }
                 .onEnded { value in
-                    select(at: value.location.x)
+                    select(at: dragX ?? value.location.x)
                     dragX = nil
                 }
         )
@@ -139,14 +144,99 @@ struct TabSelectionView: View {
         }
     }
 
-    private var selectionBubble: some View {
-        Capsule()
-            .fill(.white.opacity(rendering.usesNativeGlass ? (isLifted ? 0.04 : 0.12) : 0))
-            .frame(width: cellWidth, height: bubbleHeight)
-            .liquidGlassCapsule(tint: .white, interactive: false,
-                                overArtwork: isLifted && appTheme != .system,
-                                tintStrength: isLifted ? 0.20 + 0.15 * glassVisibility : 0.38 + 0.24 * glassVisibility)
-            .environment(\.colorScheme, .dark)
+    private struct PillEdges: Equatable {
+        var left: CGFloat
+        var right: CGFloat
+
+        var center: CGFloat { (left + right) / 2 }
+        var width: CGFloat { max(0, right - left) }
+    }
+
+    private struct PillGlide: Equatable {
+        static let duration: TimeInterval = 0.30
+        let from: PillEdges
+        let to: PillEdges
+        let started: TimeInterval
+
+        func edges(at time: TimeInterval) -> PillEdges {
+            let t = CGFloat(min(1, max(0, (time - started) / Self.duration)))
+            guard t > 0 else { return from }
+            guard t < 1 else { return to }
+            let progress = t * t * t * (t * (6 * t - 15) + 10)
+            // Both edges share one easing curve. A limited spread gives the front a
+            // head start while keeping both edges moving all the way to the stop.
+            let spread = 0.38 * progress * (1 - progress)
+            let leading = progress + spread
+            let trailing = progress - spread
+            let movingRight = to.center >= from.center
+            let leftProgress = movingRight ? trailing : leading
+            let rightProgress = movingRight ? leading : trailing
+            return PillEdges(left: from.left + (to.left - from.left) * leftProgress,
+                             right: from.right + (to.right - from.right) * rightProgress)
+        }
+
+    }
+
+    private var selectionIndicator: some View {
+        let target = PillEdges(left: bubbleCenterX - cellWidth / 2,
+                               right: bubbleCenterX + cellWidth / 2)
+        let animate = dragX == nil && allowsPillMotion
+
+        // A single clock drives both edges; the glass material only renders the resulting shape.
+        return Color.clear.frame(width: trackWidth, height: bubbleHeight)
+            .overlay(alignment: .leading) {
+                NotchGlassControlGroup(spacing: 0) {
+                    TimelineView(.animation(paused: pillGlide == nil || !animate)) { _ in
+                        let current = animate ? pillGlide?.edges(at: ProcessInfo.processInfo.systemUptime) : nil
+                        // Keep drawing the last committed destination until onChange
+                        // starts the glide. Drawing target here can flash the new tab first.
+                        pillSurface(edges: current ?? (animate ? settledPillTarget : nil) ?? target)
+                    }
+                }
+            }
+            .transaction { $0.animation = nil }
+            .onChange(of: target) { previous, next in
+                let now = ProcessInfo.processInfo.systemUptime
+                let origin = pillGlide?.edges(at: now) ?? settledPillTarget ?? previous
+                pillGlide = animate && origin != next ? PillGlide(from: origin, to: next, started: now) : nil
+                settledPillTarget = next
+            }
+            .onChange(of: animate) { _, allowed in
+                if !allowed {
+                    pillGlide = nil
+                    settledPillTarget = target
+                }
+            }
+            .onAppear {
+                settledPillTarget = target
+            }
+            .task(id: pillGlide?.started) {
+                guard let glide = pillGlide else { return }
+                try? await Task.sleep(for: .seconds(PillGlide.duration))
+                if !Task.isCancelled, pillGlide == glide { pillGlide = nil }
+            }
+    }
+
+    private func pillSurface(edges: PillEdges) -> some View {
+        let clearGlass = isLifted && appTheme.hasHomeScene
+        let fallback = Color(white: 0.36 + 0.08 * glassVisibility)
+        let edgeOpacity = rendering.usesNativeGlass ? 0.26 + 0.12 * glassVisibility : 0.0
+
+        return Color.clear
+            .frame(width: edges.width + (isLifted ? 6 : 0), height: bubbleHeight + (isLifted ? 4 : 0))
+            .notchGlassSurface(in: Capsule(), tint: .white, interactive: false,
+                               overArtwork: clearGlass, tintStrength: clearGlass ? 0.16 : 0.34,
+                               opaqueFill: fallback)
+            .overlay {
+                Capsule().strokeBorder(
+                    LinearGradient(colors: [.white.opacity(edgeOpacity), .white.opacity(edgeOpacity * 0.35)],
+                                   startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1
+                )
+            }
+            .offset(y: isLifted ? -2 : 0)
+            .animation(liftAnimation, value: isLifted)
+            .offset(x: edges.left - (isLifted ? 3 : 0))
     }
 
     @ViewBuilder private func tabControl(_ tab: TabModel) -> some View {
@@ -169,8 +259,10 @@ struct TabSelectionView: View {
                 TabButton(label: tab.label, icon: tab.icon, selected: selected, onClick: { select(tab) }, width: cellWidth, height: trackHeight)
                     .buttonStyle(.plain)
             }
-        }.font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(highlighted ? .white : Color.white.opacity(rendering.usesOpaqueSurfaces ? 0.9 : 0.78))
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(.white.opacity(highlighted || rendering.usesOpaqueSurfaces ? 1 : 0.78))
+        .animation(iconGlide, value: highlighted)
     }
 
     private func pageIndex(at x: CGFloat) -> Int? {

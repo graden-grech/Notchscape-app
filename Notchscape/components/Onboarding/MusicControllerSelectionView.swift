@@ -42,11 +42,9 @@ struct MusicControllerSelectionView: View {
                     ForEach(availableMediaControllers) { controller in
                         ControllerOptionView(
                             controller: controller,
-                            isSelected: self.selectedMediaController == controller
+                            isSelected: selectedMediaController == controller,
+                            onSelect: { selectedMediaController = controller }
                         )
-                        .onTapGesture {
-                            self.selectedMediaController = controller
-                        }
                     }
                 }
                 .padding()
@@ -79,42 +77,46 @@ struct MusicControllerSelectionView: View {
 struct ControllerOptionView: View {
     let controller: MediaControllerType
     let isSelected: Bool
+    let onSelect: () -> Void
 
     var body: some View {
-        HStack(spacing: 16) {
-            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                .font(.title2)
-                .foregroundColor(isSelected ? .effectiveAccent : .secondary.opacity(0.5))
-                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: isSelected)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(controller.rawValue)
-                    .font(.headline)
-                    .fontWeight(.semibold)
-
-                Text(controller.description)
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                
-                if controller == .youtubeMusic, let url = URL(string: "https://github.com/pear-devs/pear-desktop") {
-                    Link("View on GitHub: pear-devs/pear-desktop", destination: url)
-                        .font(.subheadline)
-                        .padding(.top, 2)
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: onSelect) {
+                HStack(spacing: 12) {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(isSelected ? Color.effectiveAccent : .secondary)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(controller.rawValue).font(.headline)
+                        Text(controller.description)
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
                 }
+                .padding(12)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            
-            Spacer()
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+
+            if controller == .youtubeMusic, let url = URL(string: "https://github.com/pear-devs/pear-desktop") {
+                Link("View YouTube Music Desktop on GitHub", destination: url)
+                    .font(.subheadline)
+                    .padding(.leading, 44)
+                    .padding(.bottom, 10)
+            }
         }
-        .padding()
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isSelected ? Color.effectiveAccent.opacity(0.15) : Color.clear)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(isSelected ? Color.effectiveAccent : Color.secondary.opacity(0.3), lineWidth: 1.5)
-        )
-        .contentShape(Rectangle())
+        .background(Color.effectiveAccent.opacity(isSelected ? 0.12 : 0),
+                    in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(isSelected ? Color.effectiveAccent : Color.secondary.opacity(0.3))
+                .allowsHitTesting(false)
+        }
+        .animation(.easeOut(duration: 0.13), value: isSelected)
+        .respectsNotchscapeMotionPreference()
     }
 }
 

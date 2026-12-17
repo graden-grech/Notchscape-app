@@ -264,7 +264,7 @@ struct DockWorkspacePanelView: View {
         }
         .tint(accent)
         .accentColor(accent)
-        .transaction { if performance.suppressAnimations { $0.animation = nil; $0.disablesAnimations = true } }
+        .respectsNotchscapeMotionPreference()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Notchscape Dock Workspace")
     }
@@ -536,6 +536,10 @@ private struct DockQuickLaunchWheel: View {
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.snappy(duration: 0.22), value: page)
+        .respectsNotchscapeMotionPreference()
+        .onChange(of: pageCount) { _, count in
+            page = min(page, count - 1)
+        }
     }
 }
 

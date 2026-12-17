@@ -238,7 +238,25 @@ private struct NotchGlassSurfaceModifier<Surface: InsettableShape>: ViewModifier
     }
 }
 
+private struct AppMotionPreference: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var performance = AppPerformanceManager.shared
+
+    func body(content: Content) -> some View {
+        content.transaction {
+            if reduceMotion || performance.suppressAnimations {
+                $0.animation = nil
+                $0.disablesAnimations = true
+            }
+        }
+    }
+}
+
 extension View {
+    func respectsNotchscapeMotionPreference() -> some View {
+        modifier(AppMotionPreference())
+    }
+
     func homeTileSurface() -> some View {
         modifier(HomeTileSurfaceModifier())
     }

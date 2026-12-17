@@ -220,11 +220,15 @@ struct WallpaperBrowserView: View {
     }
     private var applicationControls: some View {
         HStack(spacing: 8) {
-            if library.busy {
-                ProgressView().controlSize(.small).accessibilityLabel("Applying wallpaper")
-            } else if library.failed {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+            ZStack {
+                if library.busy {
+                    ProgressView().controlSize(.small).accessibilityLabel("Applying wallpaper")
+                } else if library.failed {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange).accessibilityHidden(true)
+                }
             }
+            .frame(width: 16, height: 16)
             Text(library.status ?? choice?.name ?? "Choose a wallpaper, then Apply.")
                 .font(.caption).foregroundStyle(library.failed ? .orange : .secondary)
                 .lineLimit(expanded ? 2 : 1).frame(maxWidth: .infinity, alignment: .leading)

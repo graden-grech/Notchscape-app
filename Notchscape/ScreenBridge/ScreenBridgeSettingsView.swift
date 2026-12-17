@@ -226,7 +226,6 @@ struct ComputerConnectNotchView: View {
         ScrollView(.vertical) {
             panelContent
         }
-        .scrollIndicators(.hidden)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Computer Connect")

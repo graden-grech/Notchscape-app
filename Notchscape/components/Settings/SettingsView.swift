@@ -114,7 +114,6 @@ struct SettingsView: View {
     @Default(.settingsSidebarAlwaysMulticolor) private var settingsSidebarAlwaysMulticolor
     @Default(.useCustomAccentColor) private var useCustomAccentColor
     @Default(.customAccentColorData) private var customAccentColorData
-    @ObservedObject private var performance = AppPerformanceManager.shared
 
     private var currentAccent: Color {
         Color(nsColor: NSColor.resolvedAccent(theme: appTheme, customEnabled: useCustomAccentColor, customData: customAccentColorData))
@@ -266,7 +265,7 @@ struct SettingsView: View {
                 search = ""; selectedTab = section
             }
         }
-        .transaction { if performance.suppressAnimations { $0.animation = nil; $0.disablesAnimations = true } }
+        .respectsNotchscapeMotionPreference()
     }
 }
 

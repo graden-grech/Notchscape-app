@@ -72,7 +72,6 @@ struct HomeAssistantDashboardView: View {
                     .padding(.vertical, 2)
                 }
             }
-            .scrollIndicators(.hidden)
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -98,6 +97,15 @@ struct HomeAssistantDashboardView: View {
             if model.busy {
                 ProgressView().controlSize(.small).accessibilityLabel("Home Assistant is working")
             }
+            Button {
+                Task { await model.refresh() }
+            } label: {
+                Label("Refresh Devices", systemImage: "arrow.clockwise").labelStyle(.iconOnly)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(model.busy || !model.configured)
+            .help("Refresh devices")
         }
     }
 
@@ -126,9 +134,14 @@ struct HomeAssistantDashboardView: View {
             Text(searchText.isEmpty ? (section == .favorites ? "No Favorites Yet" : "No Devices") : "No Matches")
                 .font(.subheadline.weight(.semibold))
             Text(searchText.isEmpty
-                 ? (section == .favorites ? "Tap the star on a device to keep it here." : "Refresh to discover devices from your Home Assistant server.")
+                 ? (section == .favorites ? "Select a device’s star to keep it here." : "Refresh to discover devices from your Home Assistant server.")
                  : "Try a different device, room, or entity name.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if !searchText.isEmpty {
+                Button("Clear Search") { searchText = "" }
+            } else if section == .favorites {
+                Button("Show All Devices") { section = .all }
+            }
         }
         .frame(maxWidth: .infinity, minHeight: 160)
         .standardMaterialPanel(tint: .clear, cornerRadius: 16)
