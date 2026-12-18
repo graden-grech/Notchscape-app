@@ -10,7 +10,7 @@ enum WorkspaceAccess { @MainActor static var privateToolsAllowed: Bool { true } 
 }
 @MainActor final class CaptureStudioController {
     static let shared = CaptureStudioController()
-    var window: NSWindow? { nil }
+    var isVisible: Bool { false }
 }
 
 @main struct MediaToolsSmoke {
