@@ -91,6 +91,8 @@ else
   echo "No app icon found, skipping badge."
 fi
 
+[ ! -e "$DMG_OUTPUT" ] || die "Output already exists: $DMG_OUTPUT"
+[ -f "$DMG_BACKGROUND" ] || die "Installer background missing: $DMG_BACKGROUND"
 echo "Creating DMG via dmgbuild: app=$DMG_APP_PATH output=$DMG_OUTPUT volume=$DMG_VOLUME_NAME"
 
 # Validate inputs early to give clearer errors for common typos

@@ -96,10 +96,11 @@ struct NotchSettingsDestination: Identifiable {
         matches(query) || Self.all.contains { Self.parentID(for: $0.id) == id && $0.matches(query) }
     }
     static let all: [Self] = [
-        .init(id: "General", title: "General", symbol: "gearshape.fill", color: "gray", keywords: "display sizing external monitor notch island startup dock gestures performance"),
+        .init(id: "General", title: "General", symbol: "gearshape.fill", color: "gray", keywords: "startup login launch menu bar icon dock icon settings tour"),
+        .init(id: "Notch", title: "Notch & Displays", symbol: "display", color: "blue", keywords: "external monitor notch island height width sizing hover delay gestures menu bar arrow bartender haptics switch displays"),
         .init(id: "Modes", title: "Modes", symbol: "square.stack.3d.up.fill", color: "indigo", keywords: "work study presentation gaming travel creative developer minimal presets overrides restore focus"),
         .init(id: "PrivacyProtection", title: "Privacy & Protection", symbol: "lock.shield.fill", color: "indigo", keywords: "cloak lock shield encrypt decrypt file passphrase presentation hide apps"),
-        .init(id: "Account", title: "Account", symbol: "person.crop.circle.fill", color: "blue", keywords: "login sync password passkey"),
+        .init(id: "Account", title: "Account", symbol: "person.crop.circle.fill", color: "blue", keywords: "login sync password passkey cloud backup restore preferences saved settings"),
         .init(id: "Appearance", title: "Appearance", symbol: "paintpalette.fill", color: "indigo", keywords: "theme seasonal accent color icon home tiles layout glass white house republican democrat neutral oval office east room blue room snow snowfall winter desktop effects"),
         .init(id: "Themes", title: "Themes & Colors", symbol: "paintpalette.fill", color: "indigo", keywords: "theme seasonal accent color palette white house christmas halloween cities star wars recipes automatic sidebar"),
         .init(id: "HomeLayout", title: "Home Layout", symbol: "rectangle.3.group.fill", color: "blue", keywords: "home tiles arrange reorder quick actions tabs buttons layout transparency original refined backgrounds"),

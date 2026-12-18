@@ -52,7 +52,7 @@ enum SettingsTourChapter: String, CaseIterable, Identifiable {
     func topics(accountsEnabled: Bool = false) -> [SettingsTourTopic] {
         let all: [SettingsTourTopic] = switch self {
         case .makeItYours: [
-            .init(sectionID: "General", summary: "Choose your displays, Notch or Dynamic Island, hover behavior and Dock visibility.", suggestion: "New users start with all displays enabled. You can hide external displays here."),
+            .init(sectionID: "General", summary: "Choose startup, menu bar, and Dock visibility options.", suggestion: "Open Notch & Displays to adjust the notch and where it appears.", subpageIDs: ["Notch"]),
             .init(sectionID: "Store", summary: "Browse Features, Theme Packs and the capabilities included in this preview.", suggestion: "Separate downloads are not published yet. Browsing Add-ons does not enable features or ask for access."),
             .init(sectionID: "Appearance", summary: "Choose a theme, accent and icon, then arrange or hide Home tiles.", suggestion: "Open a focused page for themes, Home layout, app icons or desktop weather.", subpageIDs: ["Themes", "HomeLayout", "AppIcon", "Effects", "DesktopWeather"]),
             .init(sectionID: "Modes", summary: "Apply a group of temporary settings for work, study, gaming or travel.", suggestion: "Restore your personal settings when you're finished with a mode.")

@@ -35,10 +35,11 @@ struct SettingsView: View {
             .filter { $0.id != "PrivacyProtection" || privacyProtectionEnabled }
     }
     private static let sidebarGroups: [(title: String, ids: [String])] = [
-        ("Workspace", ["General", "Modes", "PrivacyProtection", "Activities", "Media", "Calendar", "Tools"]),
-        ("Personalization", ["Appearance", "Wallpapers", "Dock", "Store"]),
+        ("App", ["General", "Notch", "Appearance"]),
+        ("Features", ["Activities", "Media", "Calendar", "Tools", "Dock", "Wallpapers"]),
         ("Connections", ["ScreenBridge", "HomeAssistant"]),
-        ("System", ["System", "FaceUnlock", "Advanced", "About"])
+        ("System & Privacy", ["System", "Modes", "PrivacyProtection", "FaceUnlock", "Advanced"]),
+        ("More", ["Store", "About"])
     ]
 
     private var groupedDestinations: [(offset: Int, title: String, items: [NotchSettingsDestination])] {
@@ -150,6 +151,8 @@ struct SettingsView: View {
                     switch selectedTab {
                     case "General":
                         GeneralSettings()
+                    case "Notch":
+                        GeneralSettings(page: .notch)
                     case "Store":
                         AddOnStoreView()
                     case "Dock":
@@ -550,6 +553,9 @@ struct SystemSettings: View {
 }
 
 struct GeneralSettings: View {
+    enum Page { case general, notch }
+    var page: Page = .general
+
     @State private var screens: [(uuid: String, name: String)] = NSScreen.screens.compactMap { screen in
         guard let uuid = screen.displayUUID else { return nil }
         return (uuid, screen.localizedName)
@@ -577,179 +583,184 @@ struct GeneralSettings: View {
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Show menu bar icon", isOn: $showMenuBarIcon)
-                Toggle("Show Dock icon", isOn: $showDockIcon)
-                if !showDockIcon {
-                    Text(showMenuBarIcon
-                         ? "Open Settings from the notch or menu bar."
-                         : "Open Settings from the notch or launch Notchscape from Applications.")
-                        .font(.caption).foregroundStyle(.secondary)
+            if page == .general {
+                Section {
+                    Toggle("Show menu bar icon", isOn: $showMenuBarIcon)
+                    Toggle("Show Dock icon", isOn: $showDockIcon)
+                    if !showDockIcon {
+                        Text(showMenuBarIcon
+                             ? "Open Settings from the notch or menu bar."
+                             : "Open Settings from the notch or launch Notchscape from Applications.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    LaunchAtLogin.Toggle("Launch at login")
+                } header: {
+                    Text("Startup & Access")
                 }
-                LaunchAtLogin.Toggle("Launch at login")
-            } header: {
-                Text("Startup & Access")
-            }
+                Section("Display & Interaction") {
+                    SettingsSubpageLink(destinationID: "Notch", subtitle: "Choose a display, notch style, size, and gestures")
+                }
+                MenuBarModuleSettingsSection()
 
-            Section {
-                Group {
-                Defaults.Toggle(key: .showOnAllDisplays) {
-                    Text("Show on all displays")
-                }
-                .onChange(of: showOnAllDisplays) {
-                    NotificationCenter.default.post(
-                        name: Notification.Name.showOnAllDisplaysChanged, object: nil)
-                }
-                Picker("Preferred display", selection: $coordinator.preferredScreenUUID) {
-                    ForEach(screens, id: \.uuid) { screen in
-                        Text(screen.name).tag(screen.uuid as String?)
+                Section("Help") {
+                    Button("Take the Settings Tour…", systemImage: "map") {
+                        SettingsTourWindowController.shared.show()
                     }
                 }
-                .onChange(of: NSScreen.screens) {
-                    screens = NSScreen.screens.compactMap { screen in
-                        guard let uuid = screen.displayUUID else { return nil }
-                        return (uuid, screen.localizedName)
+            } else {
+                Section {
+                    Group {
+                    Defaults.Toggle(key: .showOnAllDisplays) {
+                        Text("Show on all displays")
                     }
-                }
-                .disabled(showOnAllDisplays)
-                
-                Defaults.Toggle(key: .automaticallySwitchDisplay) {
-                    Text("Automatically switch displays")
-                }
-                    .onChange(of: automaticallySwitchDisplay) {
+                    .onChange(of: showOnAllDisplays) {
                         NotificationCenter.default.post(
-                            name: Notification.Name.automaticallySwitchDisplayChanged, object: nil)
+                            name: Notification.Name.showOnAllDisplaysChanged, object: nil)
+                    }
+                    Picker("Preferred display", selection: $coordinator.preferredScreenUUID) {
+                        ForEach(screens, id: \.uuid) { screen in
+                            Text(screen.name).tag(screen.uuid as String?)
+                        }
+                    }
+                    .onChange(of: NSScreen.screens) {
+                        screens = NSScreen.screens.compactMap { screen in
+                            guard let uuid = screen.displayUUID else { return nil }
+                            return (uuid, screen.localizedName)
+                        }
                     }
                     .disabled(showOnAllDisplays)
-                }
-                .disabled(!showOnExternalDisplays)
-                Toggle("Show on external displays", isOn: $showOnExternalDisplays)
-                    .accessibilityHint("Hides the notch and Dynamic Island on external monitors without changing your saved layout.")
-                Defaults.Toggle(key: .externalMenuBarRevealEnabled) {
-                    Text("Menu bar arrow on external displays")
-                }
-                .disabled(!showOnExternalDisplays)
-            } header: {
-                Text("Displays")
-            } footer: {
-                if showOnExternalDisplays {
-                    Text("Use the arrow in the open notch to reach macOS and Bartender menu bar items.")
-                } else {
-                    Text("External display controls are disabled. Your choices are saved for when you turn external displays back on.")
-                }
-            }
 
-            Section {
-                Picker(
-                    selection: $notchHeightMode,
-                    label:
-                        Text("Notch height on notch displays")
-                ) {
-                    Text("Match real notch height")
-                        .tag(WindowHeightMode.matchRealNotchSize)
-                    Text("Match menu bar height")
-                        .tag(WindowHeightMode.matchMenuBar)
-                    Text("Custom height")
-                        .tag(WindowHeightMode.custom)
-                }
-                .onChange(of: notchHeightMode) {
-                    switch notchHeightMode {
-                    case .matchRealNotchSize:
-                        notchHeight = 38
-                    case .matchMenuBar:
-                        notchHeight = 44
-                    case .custom:
-                        notchHeight = 38
+                    Defaults.Toggle(key: .automaticallySwitchDisplay) {
+                        Text("Automatically switch displays")
                     }
-                    NotificationCenter.default.post(
-                        name: Notification.Name.notchHeightChanged, object: nil)
-                }
-                if notchHeightMode == .custom {
-                    LabeledContent("Custom height") {
-                        HStack(spacing: 8) {
-                            GlassSettingsSlider(value: $notchHeight, in: 15...45, step: 1)
-                                .accessibilityLabel("Custom height")
-                                .accessibilityValue("\(Int(notchHeight)) points")
-                            Text("\(Int(notchHeight)) pt")
-                                .monospacedDigit()
-                                .frame(minWidth: 38, alignment: .trailing)
-                                .accessibilityHidden(true)
+                        .onChange(of: automaticallySwitchDisplay) {
+                            NotificationCenter.default.post(
+                                name: Notification.Name.automaticallySwitchDisplayChanged, object: nil)
                         }
+                        .disabled(showOnAllDisplays)
                     }
-                    .onChange(of: notchHeight) {
+                    .disabled(!showOnExternalDisplays)
+                    Toggle("Show on external displays", isOn: $showOnExternalDisplays)
+                        .accessibilityHint("Hides the notch and Dynamic Island on external monitors without changing your saved layout.")
+                    Defaults.Toggle(key: .externalMenuBarRevealEnabled) {
+                        Text("Menu bar arrow on external displays")
+                    }
+                    .disabled(!showOnExternalDisplays)
+                } header: {
+                    Text("Displays")
+                } footer: {
+                    if showOnExternalDisplays {
+                        Text("Use the arrow in the open notch to reach macOS and Bartender menu bar items.")
+                    } else {
+                        Text("External display controls are disabled. Your choices are saved for when you turn external displays back on.")
+                    }
+                }
+
+                Section {
+                    Picker(
+                        selection: $notchHeightMode,
+                        label:
+                            Text("Notch height on notch displays")
+                    ) {
+                        Text("Match real notch height")
+                            .tag(WindowHeightMode.matchRealNotchSize)
+                        Text("Match menu bar height")
+                            .tag(WindowHeightMode.matchMenuBar)
+                        Text("Custom height")
+                            .tag(WindowHeightMode.custom)
+                    }
+                    .onChange(of: notchHeightMode) {
+                        switch notchHeightMode {
+                        case .matchRealNotchSize:
+                            notchHeight = 38
+                        case .matchMenuBar:
+                            notchHeight = 44
+                        case .custom:
+                            notchHeight = 38
+                        }
                         NotificationCenter.default.post(
                             name: Notification.Name.notchHeightChanged, object: nil)
                     }
-                }
-                Group {
-                LabeledContent("Style on displays without a notch") {
-                    GlassSegments(title: "Style on displays without a notch", selection: $nonNotchPresentation, options: NonNotchPresentation.allCases) { $0.title }
-                }
-                .onChange(of: nonNotchPresentation) {
-                    NotificationCenter.default.post(
-                        name: Notification.Name.notchHeightChanged, object: nil)
-                }
-                Picker("Notch height on non-notch displays", selection: $nonNotchHeightMode) {
-                    Text("Match menubar height")
-                        .tag(WindowHeightMode.matchMenuBar)
-                    Text("Match real notch height")
-                        .tag(WindowHeightMode.matchRealNotchSize)
-                    Text("Custom height")
-                        .tag(WindowHeightMode.custom)
-                }
-                .onChange(of: nonNotchHeightMode) {
-                    switch nonNotchHeightMode {
-                    case .matchMenuBar:
-                        nonNotchHeight = 24
-                    case .matchRealNotchSize:
-                        nonNotchHeight = 32
-                    case .custom:
-                        nonNotchHeight = 32
-                    }
-                    NotificationCenter.default.post(
-                        name: Notification.Name.notchHeightChanged, object: nil)
-                }
-                if nonNotchHeightMode == .custom {
-                    LabeledContent("Custom height") {
-                        HStack(spacing: 8) {
-                            GlassSettingsSlider(value: $nonNotchHeight, in: 0...40, step: 1)
-                                .accessibilityLabel("Custom height")
-                                .accessibilityValue("\(Int(nonNotchHeight)) points")
-                            Text("\(Int(nonNotchHeight)) pt")
-                                .monospacedDigit()
-                                .frame(minWidth: 38, alignment: .trailing)
-                                .accessibilityHidden(true)
+                    if notchHeightMode == .custom {
+                        LabeledContent("Custom height") {
+                            HStack(spacing: 8) {
+                                GlassSettingsSlider(value: $notchHeight, in: 15...45, step: 1)
+                                    .accessibilityLabel("Custom height")
+                                    .accessibilityValue("\(Int(notchHeight)) points")
+                                Text("\(Int(notchHeight)) pt")
+                                    .monospacedDigit()
+                                    .frame(minWidth: 38, alignment: .trailing)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .onChange(of: notchHeight) {
+                            NotificationCenter.default.post(
+                                name: Notification.Name.notchHeightChanged, object: nil)
                         }
                     }
-                    .onChange(of: nonNotchHeight) {
+                    Group {
+                    LabeledContent("Style on displays without a notch") {
+                        GlassSegments(title: "Style on displays without a notch", selection: $nonNotchPresentation, options: NonNotchPresentation.allCases) { $0.title }
+                    }
+                    .onChange(of: nonNotchPresentation) {
                         NotificationCenter.default.post(
                             name: Notification.Name.notchHeightChanged, object: nil)
                     }
+                    Picker("Notch height on non-notch displays", selection: $nonNotchHeightMode) {
+                        Text("Match menubar height")
+                            .tag(WindowHeightMode.matchMenuBar)
+                        Text("Match real notch height")
+                            .tag(WindowHeightMode.matchRealNotchSize)
+                        Text("Custom height")
+                            .tag(WindowHeightMode.custom)
+                    }
+                    .onChange(of: nonNotchHeightMode) {
+                        switch nonNotchHeightMode {
+                        case .matchMenuBar:
+                            nonNotchHeight = 24
+                        case .matchRealNotchSize:
+                            nonNotchHeight = 32
+                        case .custom:
+                            nonNotchHeight = 32
+                        }
+                        NotificationCenter.default.post(
+                            name: Notification.Name.notchHeightChanged, object: nil)
+                    }
+                    if nonNotchHeightMode == .custom {
+                        LabeledContent("Custom height") {
+                            HStack(spacing: 8) {
+                                GlassSettingsSlider(value: $nonNotchHeight, in: 0...40, step: 1)
+                                    .accessibilityLabel("Custom height")
+                                    .accessibilityValue("\(Int(nonNotchHeight)) points")
+                                Text("\(Int(nonNotchHeight)) pt")
+                                    .monospacedDigit()
+                                    .frame(minWidth: 38, alignment: .trailing)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .onChange(of: nonNotchHeight) {
+                            NotificationCenter.default.post(
+                                name: Notification.Name.notchHeightChanged, object: nil)
+                        }
+                    }
+                    }
+                    .disabled(!showOnExternalDisplays)
+                    Button("Display Compatibility Preview…", systemImage: "display") {
+                        DisplayCompatibilityWindowController.shared.show()
+                    }
+                } header: {
+                    Text("Notch Style & Size")
+                } footer: {
+                    Text("Dynamic Island fits inside the menu bar. Notch attaches to the top edge.")
                 }
-                }
-                .disabled(!showOnExternalDisplays)
-                Button("Display Compatibility Preview…", systemImage: "display") {
-                    DisplayCompatibilityWindowController.shared.show()
-                }
-            } header: {
-                Text("Notch Style & Size")
-            } footer: {
-                Text("Dynamic Island fits inside the menu bar. Notch attaches to the top edge.")
-            }
 
-            NotchBehaviour()
+                NotchBehaviour()
 
-            gestureControls()
-            MenuBarModuleSettingsSection()
-
-            Section("Help") {
-                Button("Take the Settings Tour…", systemImage: "map") {
-                    SettingsTourWindowController.shared.show()
-                }
+                gestureControls()
             }
         }
         .accentColor(.effectiveAccent)
-        .navigationTitle("General")
+        .navigationTitle(page == .general ? "General" : "Notch & Displays")
         .onChange(of: openNotchOnHover) {
             if !openNotchOnHover {
                 enableGestures = true

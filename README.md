@@ -27,24 +27,16 @@ Published by **Notchscape**. Maintained by [Graden Grech](https://github.com/gra
 - Searchable Settings and a consistent, native control language.
 - An optional six-chapter Settings tour, with Skip and replay from General or Help.
 
-See the [latest release](https://github.com/graden-grech/Notchscape-app/releases/latest)
-for the current public download and verification status. **2.9.7 (335)** adds
-Connected Devices: optional ScreenBridge mouse and keyboard sharing with Windows,
-monitor selection and independent control-direction choices. Native Settings,
-music, Dock, snow, themes and local tools remain available.
-See the [release notes](docs/releases/2.9.7.md). Accounts remain disabled and
-Face Unlock is excluded from the public download; no app account is required.
-
 ## Download and updates
 
-The Mac app and compatible Windows companion are available together in the
-release assets. Windows-to-Mac physical control and the previously reported
-Windows-minimized issue remain separate testing limits; see the release notes.
+[Download Notchscape for Mac (.dmg)](https://github.com/graden-grech/Notchscape-app/releases/latest/download/Notchscape.dmg).
+Open the disk image, drag **Notchscape** onto **Applications** in the same window,
+then open Notchscape from Applications and eject the installer.
 
-[Public releases](https://github.com/graden-grech/Notchscape-app/releases)
-include version-specific notes and known testing limits. Version 2.9.7 requires
-Apple silicon and macOS 15 or later, matching its linked media framework. Native Liquid Glass is
-available on macOS 26 or later; earlier systems use lighter standard materials.
+Notchscape requires Apple silicon and macOS 15 or later. Native Liquid Glass is
+available on macOS 26 or later. Accounts are optional. The public build excludes Face
+Unlock. See the [release notes](https://github.com/graden-grech/Notchscape-app/releases/latest)
+for version-specific details.
 
 The app is development-signed with its existing identity, **not notarized**.
 Review the release notes before installing. If macOS blocks a download you

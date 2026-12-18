@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { validDocument } from './policy.js';
+import { validDocument, portableOnly } from './policy.js';
 
 const keySets = new Map();
 const json = (body, status = 200) => Response.json(body, { status, headers: {
@@ -48,11 +48,15 @@ export function createService(verify = jwtVerify) {
     try {
       const limit = await env.ACCOUNT_RATE_LIMITER.limit({ key: `user:${identity}` });
       if (!limit.success) return json({ error: 'rate_limited' }, 429);
+      const fullProfile = request.headers.get('Notchscape-Profile') === 'portable';
+      const clientDocument = document => fullProfile ? document : {
+        ...document, values: Object.fromEntries(Object.entries(document.values).filter(([key]) => !portableOnly.has(key))),
+      };
       const current = () => env.DB.prepare('SELECT revision, document, updated_at FROM settings WHERE subject = ?').bind(identity).first();
       if (request.method === 'GET') {
         const row = await current();
-        return json(row ? { revision: row.revision, settings: JSON.parse(row.document), updatedAt: row.updated_at } :
-          { revision: 0, settings: null, updatedAt: null });
+        return json(row ? { revision: row.revision, settings: clientDocument(JSON.parse(row.document)), updatedAt: row.updated_at, ...(fullProfile ? { profile: "portable" } : {}) } :
+          { revision: 0, settings: null, updatedAt: null, ...(fullProfile ? { profile: "portable" } : {}) });
       }
       const match = request.headers.get('If-Match');
       if (!match || !/^"(0|[1-9]\d{0,9})"$/.test(match)) return json({ error: 'precondition_required' }, 428);
@@ -60,7 +64,7 @@ export function createService(verify = jwtVerify) {
       if (request.method === 'DELETE') {
         const result = await env.DB.prepare('DELETE FROM settings WHERE subject = ? AND revision = ?').bind(identity, expected).run();
         if (!result.meta.changes && (await current())) return json({ error: 'conflict' }, 409);
-        return json({ revision: 0, settings: null, updatedAt: null });
+        return json({ revision: 0, settings: null, updatedAt: null, ...(fullProfile ? { profile: "portable" } : {}) });
       }
       if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return json({ error: 'invalid_document' }, 400);
       // Limit streamed bodies too; Content-Length alone is not a security boundary.
@@ -82,6 +86,15 @@ export function createService(verify = jwtVerify) {
       try { document = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(combined)); }
       catch { return json({ error: 'invalid_document' }, 400); }
       if (!validDocument(document)) return json({ error: 'invalid_document' }, 400);
+      if (!fullProfile) {
+        if (Object.keys(document.values).some(key => portableOnly.has(key))) return json({ error: 'invalid_document' }, 400);
+        const row = await current();
+        if (row && row.revision === expected) {
+          const retained = Object.entries(JSON.parse(row.document).values).filter(([key]) => portableOnly.has(key));
+          document.values = { ...Object.fromEntries(retained), ...document.values };
+          if (!validDocument(document)) return json({ error: 'invalid_document' }, 400);
+        }
+      }
       const updated = new Date().toISOString();
       const result = expected === 0 ? await env.DB.prepare(`INSERT INTO settings(subject, revision, document, updated_at)
         VALUES (?, 1, ?, ?) ON CONFLICT(subject) DO NOTHING`)
@@ -89,7 +102,7 @@ export function createService(verify = jwtVerify) {
         await env.DB.prepare(`UPDATE settings SET revision = revision + 1, document = ?, updated_at = ?
           WHERE subject = ? AND revision = ?`).bind(JSON.stringify(document), updated, identity, expected).run();
       if (!result.meta.changes) return json({ error: 'conflict' }, 409);
-      return json({ revision: expected + 1, settings: document, updatedAt: updated });
+      return json({ revision: expected + 1, settings: clientDocument(document), updatedAt: updated });
     } catch { return json({ error: 'unavailable' }, 503); }
   }};
 }

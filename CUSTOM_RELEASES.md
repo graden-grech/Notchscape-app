@@ -22,10 +22,17 @@ For each future release:
    It produces `Notchscape.zip` containing **Notchscape.app**, verifies the
    actual bundle/executable names, preserves signing trust, and rejects an old
    product hidden inside a newly named ZIP.
-4. Run Sparkle's `generate_appcast` with `--account boringNotch-custom` and a
+4. Build the manual installer from that same signed app with
+   `Configuration/dmg/create_dmg.sh candidate.app staging/Notchscape.dmg Notchscape`.
+   Use Python 3.12 and the hash-pinned dependencies in
+   `Configuration/dmg/requirements.txt`. Mount the finished image, confirm the
+   Applications shortcut targets `/Applications`, and rerun the bundle identity
+   and code signature checks against the mounted app.
+5. Run Sparkle's `generate_appcast` with `--account boringNotch-custom` and a
    download URL for the matching GitHub release tag.
-5. Publish the tag and ZIP, then commit and push the updated `appcast.xml`.
-6. Confirm the raw appcast and release asset are publicly reachable before
+6. Upload **Notchscape.dmg** as the manual download and keep **Notchscape.zip**
+   as the Sparkle enclosure. Then commit and push the updated `appcast.xml`.
+7. Confirm the raw appcast and both release assets are publicly reachable before
    announcing the update.
 
 The `personal` remote is the only release destination. Never push to another

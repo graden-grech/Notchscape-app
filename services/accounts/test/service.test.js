@@ -58,7 +58,7 @@ test('strict appearance schema rejects executable, privileged and private fields
     assert.ok(validDocument({ schemaVersion: 1, values: { [key]: ['music', 'calendar'] } }));
     assert.equal(validDocument({ schemaVersion: 1, values: { [key]: ['music', 'music'] } }), false);
   }
-  for (const key of ['admin', 'role', 'permissions', '__proto__', 'hudReplacement', 'quickActions', 'agentHistory', 'location'])
+  for (const key of ['admin', 'role', 'permissions', '__proto__', 'accessibilityPermissionGranted', 'quickActions', 'agentHistory', 'location'])
     assert.equal(validDocument(JSON.parse(`{"schemaVersion":1,"values":{"${key}":true}}`)), false);
   assert.equal(validDocument({ ...document, admin: true }), false);
   assert.equal(validDocument({ schemaVersion: 2, values: {} }), false);
@@ -163,4 +163,21 @@ test('login action trusts provider verification, never a name or editable metada
     { accessToken: { setCustomClaim: (key, value) => { claim = { key, value }; } } });
     assert.deepEqual(claim, { key: 'https://notsoboringnotch.app/email_verified', value: verified === true });
   }
+});
+
+test('older clients can read and save without dropping new portable preferences', async () => {
+  const env = environment();
+  const auth = await token();
+  const profile = { ...document, values: { ...document.values, showHomeAssistantTab: true,
+    homeTileStyle: 'original', homeTileTransparency: 0.35, customAccentHex: '#A1B2C3FF' } };
+  const headers = { 'Notchscape-Profile': 'portable' };
+  assert.equal((await request(env, auth, 'PUT', profile, 0, headers)).status, 200);
+  assert.deepEqual((await (await request(env, auth)).json()).settings, document);
+  const updated = { ...document, values: { ...document.values, appTheme: 'winter' } };
+  assert.deepEqual((await (await request(env, auth, 'PUT', updated, 1)).json()).settings, updated);
+  const restored = await (await request(env, auth, 'GET', undefined, undefined, headers)).json();
+  assert.equal(restored.settings.values.appTheme, 'winter');
+  assert.equal(restored.settings.values.homeTileTransparency, 0.35);
+  assert.equal(restored.settings.values.customAccentHex, '#A1B2C3FF');
+  assert.equal((await request(env, auth, 'PUT', profile, 1, headers)).status, 409);
 });

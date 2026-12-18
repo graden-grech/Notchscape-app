@@ -28,7 +28,7 @@ import Foundation
         }
         for payload in [
             "{\"schemaVersion\":1,\"values\":{\"role\":\"admin\"}}",
-            "{\"schemaVersion\":1,\"values\":{\"hudReplacement\":true}}",
+            "{\"schemaVersion\":1,\"values\":{\"accessibilityPermissionGranted\":true}}",
             "{\"schemaVersion\":1,\"values\":{\"showOnExternalDisplays\":false}}",
             "{\"schemaVersion\":1,\"values\":{\"appTheme\":\"DROP TABLE users;\"}}",
             "{\"schemaVersion\":1,\"values\":{\"appTheme\":{\"admin\":true}}}",
@@ -44,6 +44,14 @@ import Foundation
         ] { rejects(payload) }
         let layout = AccountSettingsDocument(values: ["homeWidgetOrder": .strings(["music", "calendar"])])
         require(try AccountSettingsDocument.decode(layout.encoded()) == layout)
+        let portable = AccountSettingsDocument(values: [
+            "showHomeAssistantTab": .bool(true), "homeTileTransparency": .number(0.35),
+            "customAccentHex": .string("#A1B2C3FF"), "homeTileStyle": .string("original")
+        ])
+        require(try AccountSettingsDocument.decode(portable.encoded()) == portable)
+        rejects(#"{"schemaVersion":1,"values":{"homeTileTransparency":1.01}}"#)
+        rejects(#"{"schemaVersion":1,"values":{"homeTileTransparency":true}}"#)
+        rejects(#"{"schemaVersion":1,"values":{"customAccentHex":"not-a-color"}}"#)
         print("Passed \(checks) account settings policy checks")
     }
 }

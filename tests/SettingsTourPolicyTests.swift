@@ -25,7 +25,7 @@ struct SettingsTourPolicyTests {
         }
         let covered = allTopics.flatMap { [$0.sectionID] + $0.subpageIDs }
         check(Set(covered).count == covered.count, "Focused subpages are covered once without adding tour cards")
-        check(Set(allTopics.flatMap(\.subpageIDs)) == Set(["Themes", "HomeLayout", "AppIcon", "Effects", "DesktopWeather", "MediaAppearance"]), "New appearance pages remain discoverable from their parent tour topic")
+        check(Set(allTopics.flatMap(\.subpageIDs)) == Set(["Notch", "Themes", "HomeLayout", "AppIcon", "Effects", "DesktopWeather", "MediaAppearance"]), "New appearance pages remain discoverable from their parent tour topic")
         check(publicTopics.contains { $0.sectionID == "ScreenBridge" }, "Computer Connect has its own tour destination")
         var progress = SettingsTourProgress()
         progress.back()

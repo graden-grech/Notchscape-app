@@ -36,6 +36,7 @@ struct NotchAccountConfiguration {
     @Published private(set) var message: String?
     @Published private(set) var automaticSync = false
     @Published private(set) var hasSyncBaseline = false
+    @Published private(set) var cloudCopyDetail: String?
     let configuration = NotchAccountConfiguration.bundled
     private var credentials: CredentialsManager?
     private var signInAttempt: AccountSignInAttempt<Credentials>?
@@ -45,6 +46,7 @@ struct NotchAccountConfiguration {
     private var applying = false
     private var baseline: AccountSettingsDocument?
     private var revision = 0
+    private var portableCloudSupported = false
 
     var signInAvailable: Bool { configuration != nil }
     var googleSignInAvailable: Bool {
@@ -160,6 +162,7 @@ struct NotchAccountConfiguration {
         do { try credentials?.clear() }
         catch { message = AccountSettingsError.keychain.localizedDescription; return }
         sessionGeneration = UUID()
+        cloudCopyDetail = nil
         pendingSync?.cancel(); pendingSync = nil
         user = nil; baseline = nil; revision = 0; automaticSync = false; hasSyncBaseline = false
         message = "Signed out on this Mac. Local settings are unchanged."
@@ -181,20 +184,36 @@ struct NotchAccountConfiguration {
         if enabled { preferencesChanged() } else { pendingSync?.cancel(); pendingSync = nil }
     }
 
+    func checkCloudCopy() async { await operation {
+        let result: CloudSettings = try await self.request("GET")
+        if let document = result.settings {
+            let timestamp = result.updatedAt
+                .flatMap { (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0)) ?? (try? Date.ISO8601FormatStyle().parse($0)) }
+                .map { $0.formatted(date: .abbreviated, time: .shortened) }
+            let count = "\(document.values.count) saved preferences"
+            self.cloudCopyDetail = timestamp.map { "\(count) · \($0)" } ?? count
+            self.message = nil
+        } else {
+            self.cloudCopyDetail = "No copy saved for this sign-in"
+        }
+    }}
+
     /// Both first-time choices are explicit. No cloud copy is silently applied on login.
     func saveThisMac() async { await operation {
         let cloud: CloudSettings = try await self.request("GET")
         let snapshot = try self.capture().validated()
         let result: CloudSettings = try await self.request("PUT", document: snapshot, expected: cloud.revision)
         self.acceptBaseline(snapshot, revision: result.revision)
-        self.message = "This Mac’s appearance and layout are saved."
+        self.message = self.portableCloudSupported
+            ? "This Mac’s portable app settings are saved."
+            : "Appearance and layout saved. The cloud service doesn’t support the expanded profile yet."
     }}
 
     func restoreCloud() async { await operation {
         let result: CloudSettings = try await self.request("GET")
         guard let document = result.settings else { self.message = "No cloud settings yet. Save this Mac first."; return }
         try self.apply(document)
-        self.acceptBaseline(document, revision: result.revision)
+        self.acceptBaseline(try self.capture(), revision: result.revision)
         self.message = "Cloud appearance and layout restored. HUD permissions and private data stayed local."
     }}
 
@@ -236,7 +255,7 @@ struct NotchAccountConfiguration {
                 throw AccountSettingsError.conflict
             }
             try self.apply(document)
-            self.acceptBaseline(document, revision: cloud.revision)
+            self.acceptBaseline(try self.capture(), revision: cloud.revision)
         } else if local != baseline {
             let result: CloudSettings = try await self.request("PUT", document: local, expected: self.revision)
             self.acceptBaseline(local, revision: result.revision)
@@ -252,6 +271,8 @@ struct NotchAccountConfiguration {
 
     private struct CloudSettings: Decodable {
         var revision: Int
+        var updatedAt: String?
+        var profile: String?
         var settings: AccountSettingsDocument?
     }
 
@@ -264,10 +285,15 @@ struct NotchAccountConfiguration {
         request.httpMethod = method; request.timeoutInterval = 20
         request.setValue("Bearer \(auth.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("portable", forHTTPHeaderField: "Notchscape-Profile")
         if let expected { request.setValue("\"\(expected)\"", forHTTPHeaderField: "If-Match") }
         if let document {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try document.encoded()
+            var compatible = document
+            if !portableCloudSupported {
+                compatible.values = compatible.values.filter { !AccountSettingsPolicy.portableFields.contains($0.key) }
+            }
+            request.httpBody = try compatible.encoded()
         }
         // An ephemeral session avoids cookie/cache persistence. The delegate
         // refuses redirects so a bearer token never follows a changed endpoint.
@@ -302,16 +328,48 @@ struct NotchAccountConfiguration {
         guard result.revision >= 0, result.revision <= 10_000_000_000,
               (result.revision == 0) == (result.settings == nil) else { throw AccountSettingsError.invalidDocument }
         _ = try result.settings?.validated()
+        if method == "GET" { portableCloudSupported = result.profile == "portable" }
         return result
+    }
+
+    private var syncedBooleanKeys: [Defaults.Key<Bool>] {
+        [.appIconFollowsTheme, .automaticSeasonalThemes, .seasonalHalloween, .seasonalChristmas, .seasonalEaster, .seasonalSpring, .seasonalSummer,
+         .weatherOnLiveTab, .tileShowLabels, .playerColorTinting, .useMusicVisualizer, .showShuffleAndRepeat,
+         .coloredSpectrogram, .showBatteryIndicator, .showBatteryPercentage, .showPowerStatusIcons,
+         .hideBatteryWhenAbsent, .hideCompletedReminders,
+         .showToolsTab, .showComputerConnectTab, .showHomeAssistantTab, .showWallpapersTab,
+         .openNotchOnHover, .enableHaptics, .weatherEnabled, .showCalendar,
+         .liveActivitiesEnabled, .agentUsageEnabled, .lightsaberMusicBar, .useCustomAccentColor,
+         .showDockIcon, .menubarIcon, .extendHoverArea,
+         .showOnLockScreen, .hideFromScreenRecording, .showEmojis,
+         .showMirror, .systemDashboardEnabled, .settingsIconInNotch, .lightingEffect,
+         .enableShadow, .cornerRadiusScaling, .themeDetailsEnabled, .showNotHumanFace,
+         .enableGestures, .closeGestureEnabled, .enableSneakPeek, .enableLyrics,
+         .showPowerStatusNotifications, .batteryAlert20, .batteryAlert10, .batteryAlertFull,
+         .batteryHistoryEnabled, .enableDownloadListener, .enableSafariDownloads, .hudReplacement,
+         .inlineHUD, .enableGradient, .systemEventIndicatorShadow, .systemEventIndicatorUseAccent,
+         .showOpenNotchHUD, .showOpenNotchHUDPercentage, .showClosedNotchHUDPercentage, .boringShelf,
+         .openShelfByDefault, .shelfTapToOpen, .copyOnDrag, .autoRemoveShelfItems,
+         .expandedDragDetection, .hideAllDayEvents, .showFullEventTitles, .autoScrollToNextEvent,
+         .calendarAlertsEnabled, .musicActivityOverride, .privacyActivitiesEnabled, .weatherAlertsEnabled,
+         .timerActivitiesEnabled, .agentStatusEnabled, .sportsActivitiesEnabled, .sportsScoreNotificationsEnabled,
+         .sportsShowUpcoming, .weatherUseCurrentLocation, .weatherUseCelsius, .hideTitleBar,
+         .settingsSidebarAlwaysMulticolor, .desktopSnowEnabled, .desktopSnowFullBottom, .desktopSnowHomeWidgets,
+         .desktopSnowHomeSnowman, .desktopSnowDesktopSnowman, .desktopSnowPointerSweep, .desktopSnowAccumulation,
+         .desktopSnowWindowEdges, .desktopWeatherFollowsForecast]
     }
 
     private func capture() throws -> AccountSettingsDocument {
         var values: [String: AccountSettingValue] = [:]
+        func addNumber(_ name: String, _ value: Double) {
+            guard value.isFinite, let range = AccountSettingsPolicy.numericRanges[name] else { return }
+            values[name] = .number(min(range.upperBound, max(range.lowerBound, value)))
+        }
         func add(_ key: Defaults.Key<Bool>) { values[key.name] = .bool(Defaults[key]) }
-        [Defaults.Keys.appIconFollowsTheme, .automaticSeasonalThemes, .seasonalHalloween, .seasonalChristmas, .seasonalEaster, .seasonalSpring, .seasonalSummer,
-         .weatherOnLiveTab, .tileShowLabels, .playerColorTinting, .useMusicVisualizer, .showShuffleAndRepeat,
-         .coloredSpectrogram, .showBatteryIndicator, .showBatteryPercentage, .showPowerStatusIcons,
-         .hideBatteryWhenAbsent, .hideCompletedReminders].forEach(add)
+        syncedBooleanKeys.forEach(add)
+        let coordinator = NotchscapeCoordinator.shared
+        values["alwaysShowTabs"] = .bool(coordinator.alwaysShowTabs)
+        values["openLastTabByDefault"] = .bool(coordinator.openLastTabByDefault)
         values["appTheme"] = .string(Defaults[.appTheme].rawValue)
         values["appIconVariant"] = .string(Defaults[.appIconVariant].rawValue)
         values["seasonHemisphere"] = .string(Defaults[.seasonHemisphere].rawValue)
@@ -319,20 +377,79 @@ struct NotchAccountConfiguration {
         values["batteryIndicatorDisplay"] = .string(Defaults[.batteryIndicatorDisplay].rawValue)
         values["homeWidgetOrder"] = .strings(Defaults[.homeWidgetOrder].map(\.rawValue))
         values["hiddenHomeWidgets"] = .strings(Defaults[.hiddenHomeWidgets].map(\.rawValue).sorted())
+        values["nonNotchPresentation"] = .string(Defaults[.nonNotchPresentation].rawValue)
+        values["homeTileStyle"] = .string(Defaults[.homeTileStyle].rawValue)
+        values["performanceMode"] = .string(Defaults[.performanceMode].rawValue)
+        values["homeTileTransparency"] = .number(HomeTileSurfacePolicy.boundedTransparency(Defaults[.homeTileTransparency]))
+        values["mirrorShape"] = .string(Defaults[.mirrorShape].rawValue)
+        values["notchHeightMode"] = .string(Defaults[.notchHeightMode].rawValue)
+        values["nonNotchHeightMode"] = .string(Defaults[.nonNotchHeightMode].rawValue)
+        values["sliderUseAlbumArtColor"] = .string(Defaults[.sliderColor].rawValue)
+        values["mediaController"] = .string(Defaults[.mediaController].rawValue)
+        values["sneakPeekStyles"] = .string(Defaults[.sneakPeekStyles].rawValue)
+        values["optionKeyAction"] = .string(Defaults[.optionKeyAction].rawValue)
+        values["selectedDownloadIndicatorStyle"] = .string(Defaults[.selectedDownloadIndicatorStyle].rawValue)
+        values["selectedDownloadIconStyle"] = .string(Defaults[.selectedDownloadIconStyle].rawValue)
+        values["weatherTilePosition"] = .string(Defaults[.weatherTilePosition].rawValue)
+        values["hideNotchOption"] = .string(Defaults[.hideNotchOption].rawValue)
+        values["liveActivityPriority"] = .string(Defaults[.liveActivityPriority].rawValue)
+        values["activityProfile"] = .string(Defaults[.activityProfile].rawValue)
+        values["sportsLeague"] = .string(Defaults[.sportsLeague].rawValue)
+        values["starWarsVaderArtwork"] = .string(Defaults[.starWarsVaderArtwork].rawValue)
+        values["lightsaberColorMode"] = .string(Defaults[.lightsaberColorMode].rawValue)
+        values["desktopChristmasLights"] = .string(Defaults[.desktopChristmasLights].rawValue)
+        values["desktopSnowSeason"] = .string(Defaults[.desktopSnowSeason])
+        values["dockReplacementOverflow"] = .string(Defaults[.dockReplacementOverflow])
+        addNumber("minimumHoverDuration", Double(Defaults[.minimumHoverDuration]))
+        addNumber("nonNotchHeight", Double(Defaults[.nonNotchHeight]))
+        addNumber("notchHeight", Double(Defaults[.notchHeight]))
+        addNumber("gestureSensitivity", Double(Defaults[.gestureSensitivity]))
+        addNumber("waitInterval", Double(Defaults[.waitInterval]))
+        addNumber("musicControlSlotLimit", Double(Defaults[.musicControlSlotLimit]))
+        addNumber("calendarAlertLeadMinutes", Double(Defaults[.calendarAlertLeadMinutes]))
+        addNumber("dockReplacementIconSize", Double(Defaults[.dockReplacementIconSize]))
+        addNumber("desktopSnowIntensity", Double(Defaults[.desktopSnowIntensity]))
+        addNumber("desktopSnowSpeed", Double(Defaults[.desktopSnowSpeed]))
+        addNumber("desktopSnowWind", Double(Defaults[.desktopSnowWind]))
+        addNumber("desktopSnowMoundHeight", Double(Defaults[.desktopSnowMoundHeight]))
+        addNumber("desktopSnowMoundWidth", Double(Defaults[.desktopSnowMoundWidth]))
+        addNumber("desktopSnowMoundSpacing", Double(Defaults[.desktopSnowMoundSpacing]))
+        values["musicControlSlots"] = .strings(Defaults[.musicControlSlots].map(\.rawValue))
+        values["sportsEnabledLeagues"] = .strings(Defaults[.sportsEnabledLeagues].map(\.rawValue).sorted())
+        if let data = Defaults[.customAccentColorData],
+           let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: data),
+           let rgb = color.usingColorSpace(.sRGB) {
+            let channels = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
+            if channels.allSatisfy(\.isFinite) {
+                let hex = channels.map { String(format: "%02X", Int((min(1, max(0, $0)) * 255).rounded())) }.joined()
+                values["customAccentHex"] = .string("#" + hex + "FF")
+            }
+        }
+        if values["customAccentHex"] == nil { values["useCustomAccentColor"] = .bool(false) }
         return try AccountSettingsDocument(values: values).validated()
     }
 
     private func apply(_ document: AccountSettingsDocument) throws {
         _ = try document.validated() // Validate everything before applying anything.
+        let accentData: Data?
+        if case .string(let hex) = document.values["customAccentHex"], let packed = UInt32(hex.dropFirst(), radix: 16) {
+            let color = NSColor(srgbRed: CGFloat((packed >> 24) & 255) / 255,
+                                green: CGFloat((packed >> 16) & 255) / 255,
+                                blue: CGFloat((packed >> 8) & 255) / 255, alpha: 1)
+            accentData = try NSKeyedArchiver.archivedData(withRootObject: color, requiringSecureCoding: true)
+        } else { accentData = nil }
+        let previousMediaController = Defaults[.mediaController]
         applying = true
         defer { applying = false }
         func applyBool(_ key: Defaults.Key<Bool>) {
             if case .bool(let value) = document.values[key.name] { Defaults[key] = value }
         }
-        [Defaults.Keys.appIconFollowsTheme, .automaticSeasonalThemes, .seasonalHalloween, .seasonalChristmas, .seasonalEaster, .seasonalSpring, .seasonalSummer,
-         .weatherOnLiveTab, .tileShowLabels, .playerColorTinting, .useMusicVisualizer, .showShuffleAndRepeat,
-         .coloredSpectrogram, .showBatteryIndicator, .showBatteryPercentage, .showPowerStatusIcons,
-         .hideBatteryWhenAbsent, .hideCompletedReminders].forEach(applyBool)
+        syncedBooleanKeys.forEach(applyBool)
+        let coordinator = NotchscapeCoordinator.shared
+        if case .bool(let value) = document.values["alwaysShowTabs"] { coordinator.alwaysShowTabs = value }
+        if case .bool(let value) = document.values["openLastTabByDefault"] {
+            coordinator.openLastTabByDefault = value && coordinator.alwaysShowTabs
+        }
         if case .string(let raw) = document.values["appTheme"], let value = AppTheme(rawValue: raw) {
             Defaults[.appTheme] = value
             if let variant = value.whiteHouseVariant { Defaults[.whiteHousePreferredVariant] = variant }
@@ -341,6 +458,53 @@ struct NotchAccountConfiguration {
         if case .string(let raw) = document.values["seasonHemisphere"], let value = SeasonHemisphere(rawValue: raw) { Defaults[.seasonHemisphere] = value }
         if case .string(let raw) = document.values["batteryPresentation"], let value = BatteryPresentationStyle(rawValue: raw) { Defaults[.batteryPresentation] = value }
         if case .string(let raw) = document.values["batteryIndicatorDisplay"], let value = BatteryIndicatorDisplay(rawValue: raw) { Defaults[.batteryIndicatorDisplay] = value }
+        if case .string(let raw) = document.values["nonNotchPresentation"], let value = NonNotchPresentation(rawValue: raw) { Defaults[.nonNotchPresentation] = value }
+        if case .string(let raw) = document.values["homeTileStyle"], let value = HomeTileStyle(rawValue: raw) { Defaults[.homeTileStyle] = value }
+        if case .string(let raw) = document.values["performanceMode"], let value = AppPerformanceMode(rawValue: raw) { Defaults[.performanceMode] = value }
+        if case .number(let value) = document.values["homeTileTransparency"] { Defaults[.homeTileTransparency] = value }
+        if case .string(let raw) = document.values["mirrorShape"], let value = MirrorShapeEnum(rawValue: raw) { Defaults[.mirrorShape] = value }
+        if case .string(let raw) = document.values["notchHeightMode"], let value = WindowHeightMode(rawValue: raw) { Defaults[.notchHeightMode] = value }
+        if case .string(let raw) = document.values["nonNotchHeightMode"], let value = WindowHeightMode(rawValue: raw) { Defaults[.nonNotchHeightMode] = value }
+        if case .string(let raw) = document.values["sliderUseAlbumArtColor"], let value = SliderColorEnum(rawValue: raw) { Defaults[.sliderColor] = value }
+        if case .string(let raw) = document.values["mediaController"], let value = MediaControllerType(rawValue: raw) { Defaults[.mediaController] = value }
+        if case .string(let raw) = document.values["sneakPeekStyles"], let value = SneakPeekStyle(rawValue: raw) { Defaults[.sneakPeekStyles] = value }
+        if case .string(let raw) = document.values["optionKeyAction"], let value = OptionKeyAction(rawValue: raw) { Defaults[.optionKeyAction] = value }
+        if case .string(let raw) = document.values["selectedDownloadIndicatorStyle"], let value = DownloadIndicatorStyle(rawValue: raw) { Defaults[.selectedDownloadIndicatorStyle] = value }
+        if case .string(let raw) = document.values["selectedDownloadIconStyle"], let value = DownloadIconStyle(rawValue: raw) { Defaults[.selectedDownloadIconStyle] = value }
+        if case .string(let raw) = document.values["weatherTilePosition"], let value = WeatherTilePosition(rawValue: raw) { Defaults[.weatherTilePosition] = value }
+        if case .string(let raw) = document.values["hideNotchOption"], let value = HideNotchOption(rawValue: raw) { Defaults[.hideNotchOption] = value }
+        if case .string(let raw) = document.values["liveActivityPriority"], let value = LiveActivityPriority(rawValue: raw) { Defaults[.liveActivityPriority] = value }
+        if case .string(let raw) = document.values["activityProfile"], let value = ActivityProfile(rawValue: raw) { Defaults[.activityProfile] = value }
+        if case .string(let raw) = document.values["sportsLeague"], let value = SportsLeague(rawValue: raw) { Defaults[.sportsLeague] = value }
+        if case .string(let raw) = document.values["starWarsVaderArtwork"], let value = StarWarsCharacterArtwork(rawValue: raw) { Defaults[.starWarsVaderArtwork] = value }
+        if case .string(let raw) = document.values["lightsaberColorMode"], let value = LightsaberColorMode(rawValue: raw) { Defaults[.lightsaberColorMode] = value }
+        if case .string(let raw) = document.values["desktopChristmasLights"], let value = DesktopChristmasLights(rawValue: raw) { Defaults[.desktopChristmasLights] = value }
+        if case .string(let raw) = document.values["desktopSnowSeason"] { Defaults[.desktopSnowSeason] = raw }
+        if case .string(let raw) = document.values["dockReplacementOverflow"] { Defaults[.dockReplacementOverflow] = raw }
+        if case .number(let value) = document.values["minimumHoverDuration"] { Defaults[.minimumHoverDuration] = Double(value) }
+        if case .number(let value) = document.values["nonNotchHeight"] { Defaults[.nonNotchHeight] = CGFloat(value) }
+        if case .number(let value) = document.values["notchHeight"] { Defaults[.notchHeight] = CGFloat(value) }
+        if case .number(let value) = document.values["gestureSensitivity"] { Defaults[.gestureSensitivity] = CGFloat(value) }
+        if case .number(let value) = document.values["waitInterval"] { Defaults[.waitInterval] = Double(value) }
+        if case .number(let value) = document.values["musicControlSlotLimit"] { Defaults[.musicControlSlotLimit] = Int(value) }
+        if case .number(let value) = document.values["calendarAlertLeadMinutes"] { Defaults[.calendarAlertLeadMinutes] = Int(value) }
+        if case .number(let value) = document.values["dockReplacementIconSize"] { Defaults[.dockReplacementIconSize] = Double(value) }
+        if case .number(let value) = document.values["desktopSnowIntensity"] { Defaults[.desktopSnowIntensity] = Double(value) }
+        if case .number(let value) = document.values["desktopSnowSpeed"] { Defaults[.desktopSnowSpeed] = Double(value) }
+        if case .number(let value) = document.values["desktopSnowWind"] { Defaults[.desktopSnowWind] = Double(value) }
+        if case .number(let value) = document.values["desktopSnowMoundHeight"] { Defaults[.desktopSnowMoundHeight] = Double(value) }
+        if case .number(let value) = document.values["desktopSnowMoundWidth"] { Defaults[.desktopSnowMoundWidth] = Double(value) }
+        if case .number(let value) = document.values["desktopSnowMoundSpacing"] { Defaults[.desktopSnowMoundSpacing] = Double(value) }
+        if case .strings(let entries) = document.values["musicControlSlots"] {
+            Defaults[.musicControlSlots] = entries.compactMap(MusicControlButton.init(rawValue:))
+        }
+        if case .strings(let entries) = document.values["sportsEnabledLeagues"] {
+            Defaults[.sportsEnabledLeagues] = Set(entries.compactMap(SportsLeague.init(rawValue:)))
+        }
+        if previousMediaController != Defaults[.mediaController] {
+            NotificationCenter.default.post(name: .mediaControllerChanged, object: nil)
+        }
+        if let accentData { Defaults[.customAccentColorData] = accentData }
         if case .strings(let raw) = document.values["homeWidgetOrder"] { Defaults[.homeWidgetOrder] = raw.compactMap(HomeWidget.init(rawValue:)) }
         if case .strings(let raw) = document.values["hiddenHomeWidgets"] { Defaults[.hiddenHomeWidgets] = Set(raw.compactMap(HomeWidget.init(rawValue:))) }
     }

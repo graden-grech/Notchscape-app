@@ -47,13 +47,17 @@ struct AccountSettingsView: View {
                 }
                 Section {
                     Button("Save This Mac’s Settings…") { confirmUpload = true }
+                    Button("Check Saved Cloud Profile") { Task { await account.checkCloudCopy() } }
+                    if let detail = account.cloudCopyDetail {
+                        LabeledContent("Cloud Copy", value: detail)
+                    }
                     Button("Restore Cloud Settings…") { confirmRestore = true }
                     Toggle("Automatically save changes on this Mac", isOn: Binding(
                         get: { account.automaticSync }, set: { account.setAutomaticSync($0) }))
                         .disabled(!account.hasSyncBaseline)
                     Button("Check for Changes") { Task { await account.syncIfSafe() } }
                         .disabled(!account.automaticSync)
-                } header: { Text("Appearance & Layout Sync") }
+                } header: { Text("App Settings Sync") }
                 footer: {
                     Text(account.syncAvailable ?
                          "Choose a copy before turning on sync. The cloud copy is checked when this page opens or a local choice changes. If both Macs change, you choose which to keep. Sign-out and app restart pause automatic sync; local settings always work offline." :
@@ -70,7 +74,7 @@ struct AccountSettingsView: View {
                 Label("HUD permissions and display setup", systemImage: "macwindow")
                 Label("AI conversations, calendar events and files", systemImage: "lock.shield")
                 Label("Location, shortcuts and credentials", systemImage: "hand.raised")
-                Text("Only supported appearance, Home layout, media display and battery display choices are synced. No app password is stored by Notchscape; session tokens are kept in macOS Keychain.")
+                Text("Notchscape can save your notch, layout, theme, media, alerts, and desktop effects. Each Mac keeps its permissions, device connections, credentials, and private content. No app password is stored by Notchscape; session tokens are kept in macOS Keychain.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let message = account.message {

@@ -13,7 +13,7 @@ BADGE_ICON = os.environ.get('DMG_BADGE_ICON', '')
 
 # If DMG_BACKGROUND not provided, default to the hiDPI TIFF in .background.
 if not BACKGROUND:
-    base = os.path.join(os.path.dirname(__file__), '.background', 'background.tiff')
+    BACKGROUND = os.path.join(os.path.dirname(__file__), '.background', 'background.tiff')
 
 # Basic DMG metadata
 volume_name = VOLUME_NAME
@@ -29,16 +29,16 @@ background = BACKGROUND
 
 
 # Window rectangle: ((left, top), (right, bottom))
-window_rect = ((0, 0), (660, 400))
+window_rect = ((160, 160), (520, 300))
 
 # Icon size (points)
-icon_size = 128
+icon_size = 96
 
 # Icon locations: map filename (or bundle name) -> (x, y) in window coords
 app_basename = os.path.basename(APP_PATH) if APP_PATH else 'Notchscape.app'
 icon_locations = {
-    app_basename: (150, 180),
-    'Applications': (510, 180),
+    app_basename: (151, 166),
+    'Applications': (369, 166),
 }
 
 # Misc Finder options
